@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dynno_customs
+      POSTGRES_USER: dynno_customs
+      POSTGRES_PASSWORD: "${DYNNO_POSTGRES_PASSWORD:-dynno_customs_local_change_me}"
+    volumes:
+      - dynno_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dynno_customs -d dynno_customs"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DYNNO_APP_ENV: production
+      DYNNO_API_PREFIX: /api
+      DYNNO_DATABASE_URL: "postgresql+psycopg://dynno_customs:${DYNNO_POSTGRES_PASSWORD:-dynno_customs_local_change_me}@postgres:5432/dynno_customs"
+      DYNNO_DATABASE_ECHO: "false"
+      DYNNO_AUTH_TOKEN_TTL_HOURS: "${DYNNO_AUTH_TOKEN_TTL_HOURS:-168}"
+      DYNNO_AUTH_OPEN_REGISTRATION: "false"
+      DYNNO_ALLOWED_ORIGINS: '${DYNNO_ALLOWED_ORIGINS:-["http://localhost:8080"]}'
+      DYNNO_UPLOADS_DIR: /var/lib/dynno/uploads
+      DYNNO_OCR_TEMP_DIR: /var/lib/dynno/ocr-temp
+      DYNNO_OCR_OUTPUT_DIR: /var/lib/dynno/ocr-output
+      DYNNO_TESSERACT_CMD: tesseract
+      DYNNO_OCR_PROVIDER: tesseract
+      DYNNO_OCR_LANGS: eng+rus
+      DYNNO_OCR_PDF_DPI: "${DYNNO_OCR_PDF_DPI:-300}"
+    volumes:
+      - dynno_uploads:/var/lib/dynno/uploads
+      - dynno_ocr_temp:/var/lib/dynno/ocr-temp
+      - dynno_ocr_output:/var/lib/dynno/ocr-output
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  frontend:
+    build:
+      context: frontend
+      args:
+        VITE_DYNNO_API_BASE: /api
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${DYNNO_FRONTEND_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+volumes:
+  dynno_postgres_data:
+  dynno_uploads:
+  dynno_ocr_temp:
+  dynno_ocr_output:

@@ -39,6 +39,16 @@ When Node.js is available:
 2. `npm install`
 3. `npm run dev`
 
+## Pilot Deployment
+
+The first reproducible pilot deployment is Docker-based:
+
+```powershell
+docker compose -f docker-compose.pilot.yml up --build -d
+```
+
+See `docs/pilot-deployment.md` for the web deployment target, required environment variables, persistent volumes, and the desktop-app tradeoff.
+
 ## Current Status
 
 - Product roadmap documented

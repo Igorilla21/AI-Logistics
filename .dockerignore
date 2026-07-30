@@ -1,0 +1,16 @@
+.git/
+.tmp/
+.cache/
+backend/.venv/
+backend/.pytest_cache/
+backend/**/*.pyc
+backend/**/__pycache__/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+storage/
+uploads/
+test-docs/
+тестовые доки/
+*.log
+Thumbs.db
