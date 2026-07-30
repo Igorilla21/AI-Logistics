@@ -4,7 +4,7 @@ This is the first reproducible deployment target for the closed validation-only 
 
 ## Recommended Target
 
-Use the web deployment path for the August pilot:
+Use this web deployment path as an internal/workstation bridge for the August pilot:
 
 - React frontend served by Nginx;
 - FastAPI backend behind the same origin at `/api`;
@@ -12,7 +12,9 @@ Use the web deployment path for the August pilot:
 - Docker volumes for uploads and OCR output;
 - Tesseract OCR installed inside the backend image.
 
-A desktop application is possible later, but it should wrap this same web stack after the pilot workflow is stable. A true desktop build would add packaging, local service startup, updates, backup, and document-retention concerns.
+The client-facing pilot target is now desktop/offline-first because customs and commercial documents are sensitive. The web stack remains valuable as a reproducible local runtime and as the implementation foundation for the desktop wrapper.
+
+Do not position the current web deployment as a public SaaS target for the first real client pilot.
 
 ## Local Pilot Run
 
@@ -39,7 +41,7 @@ For a desktop-like local pilot on a Windows workstation, use Docker Desktop plus
 .\scripts\start-pilot.ps1
 ```
 
-The script starts the web stack and opens `http://localhost:8080`. This is not a native desktop app; it is the recommended workstation deployment until the pilot workflow is stable enough to justify Electron/Tauri packaging.
+The script starts the web stack and opens `http://localhost:8080`. This is not a native desktop app; it is the recommended local workstation bridge while the desktop/offline package is built.
 
 To stop the local stack:
 
@@ -64,7 +66,7 @@ docker compose -f docker-compose.pilot.yml down -v
 
 ## Production-Like Settings
 
-For a remote pilot host, set at minimum:
+For a remote or on-prem pilot host, set at minimum:
 
 ```powershell
 $env:DYNNO_POSTGRES_PASSWORD = "strong-password"
@@ -73,6 +75,8 @@ $env:DYNNO_FRONTEND_PORT = "80"
 ```
 
 If TLS is terminated by a reverse proxy, point the proxy to the frontend container and keep backend traffic internal through the `/api` proxy.
+
+For real client documents, prefer localhost/workstation or client-controlled on-prem deployment. Public internet exposure is out of scope for the first sensitive-data pilot unless a separate security review is completed.
 
 ## Persistent Data
 
@@ -84,3 +88,8 @@ The compose file uses named Docker volumes:
 - `dynno_ocr_output` for persisted OCR text.
 
 Retention and backup policy still need to be defined before real client data is stored.
+
+## Related Security Documents
+
+- `docs/security-dependency-pass.md`
+- `docs/desktop-offline-architecture.md`

@@ -2,9 +2,18 @@
 
 ## Recommendation
 
-For this product, the right default is an **internal web application with a separate backend**, not a desktop-first application.
+For this product, the right implementation foundation is still a **React web UI plus a separate FastAPI backend**.
 
-## Why Web Is Better Here
+For the first real client pilot, the right delivery model is now **desktop/offline-first**, with the web stack retained as:
+
+- the shared UI/API foundation;
+- an internal development and validation runtime;
+- a local workstation bridge;
+- a possible on-prem team deployment later.
+
+The current web stack should not be positioned as a public SaaS deployment for sensitive client documents.
+
+## Where Web Still Helps
 
 ### 1. Centralized updates
 
@@ -27,7 +36,14 @@ For this product, the right default is an **internal web application with a sepa
 
 ## Recommended Deployment Model
 
-For customs and commercial documents, start with a **self-hosted internal web platform**:
+For customs and commercial documents, use this order:
+
+1. Offline desktop/workstation app for the first real client pilot.
+2. Localhost Docker workstation stack as an interim bridge.
+3. Client-controlled on-prem internal web platform for team use.
+4. Private cloud only after a separate security and legal review.
+
+The on-prem/internal web model should be:
 
 - `frontend` served inside the corporate perimeter;
 - `backend API` behind reverse proxy and authentication;
@@ -35,6 +51,8 @@ For customs and commercial documents, start with a **self-hosted internal web pl
 - `object storage` for source files and OCR outputs;
 - `background workers` for OCR, normalization, and validation;
 - optional `private OCR provider` or tightly controlled external OCR integration.
+
+Public SaaS is out of scope for the August sensitive-data pilot.
 
 ## Security Notes
 
@@ -63,13 +81,13 @@ For customs and commercial documents, start with a **self-hosted internal web pl
 
 ## When Desktop Would Be Better
 
-Desktop is justified only if at least one of these is mandatory:
+Desktop is justified because the current pilot now treats these as mandatory:
 
 - strict offline work with no internal server;
 - legal or policy restrictions against server-side document storage;
 - workstation-local OCR and validation as a hard requirement.
 
-Even then, a hybrid model is often better: desktop capture client plus central backend.
+For the first pilot, this means a desktop shell around the existing React/FastAPI workflow. For future team use, a hybrid model can still be considered.
 
 ## Recommended Technical Split
 

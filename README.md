@@ -1,6 +1,6 @@
 # Dynno Customs
 
-Internal web application for customs document validation and landed-cost workflows.
+Offline-first application foundation for customs document validation workflows.
 
 ## Repository Layout
 
@@ -11,10 +11,11 @@ Internal web application for customs document validation and landed-cost workflo
 
 ## Architecture Direction
 
-- Web interface for operators and reviewers
-- Backend API for upload, extraction orchestration, validation, and reporting
-- Background workers for OCR and rule execution
-- Self-hosted deployment model for sensitive document handling
+- Desktop/offline-first client pilot for sensitive document handling
+- React interface for operators and reviewers
+- FastAPI backend for upload, OCR orchestration, validation, and reporting
+- Local OCR by default for the pilot workflow
+- Self-hosted web stack retained as an internal/workstation deployment bridge
 
 ## Local Development
 
@@ -47,7 +48,8 @@ The first reproducible pilot deployment is Docker-based:
 docker compose -f docker-compose.pilot.yml up --build -d
 ```
 
-See `docs/pilot-deployment.md` for the web deployment target, required environment variables, persistent volumes, and the desktop-app tradeoff.
+See `docs/pilot-deployment.md` for the workstation web bridge, required environment variables, and persistent volumes.
+See `docs/security-dependency-pass.md` and `docs/desktop-offline-architecture.md` for the current August pilot security direction.
 
 ## Current Status
 

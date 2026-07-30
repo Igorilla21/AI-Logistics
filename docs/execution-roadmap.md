@@ -1,6 +1,6 @@
 # Execution Roadmap
 
-Last updated: 2026-06-18
+Last updated: 2026-07-30
 
 ## Current Direction
 
@@ -10,6 +10,7 @@ Two operating principles are now explicit:
 
 1. Near-term quality should keep improving on real supplier templates that already exist in the repository.
 2. Long-term product value requires expanding beyond the current learned templates instead of staying limited to a fixed whitelist forever.
+3. The first real client pilot should be desktop/offline-first, with the web stack kept as the implementation foundation and local/internal bridge.
 
 This means the roadmap is:
 
@@ -33,9 +34,9 @@ The MVP is successful when the system can:
 
 The first pilot is successful when the system can:
 
-- run on PostgreSQL instead of the default local SQLite runtime;
+- run offline on a Windows workstation for the core validation-only workflow;
 - protect sensitive document access with internal authentication;
-- store runtime files on explicit persistent volumes;
+- store runtime files in explicit local or persistent directories;
 - expose enough logging and operational signals to debug OCR/extraction failures;
 - support a narrow but growing set of real-world document layouts without blocking on every new variation.
 
@@ -48,7 +49,8 @@ Use this document plus `docs/production-readiness.md` and `docs/mvp-readiness-ta
 Immediate result:
 
 - `validation-only` stays the release scope;
-- `PostgreSQL-first` becomes the default path for runtime and future auth;
+- `desktop/offline-first` becomes the default delivery target for the first real client pilot;
+- `PostgreSQL-first` remains the web/on-prem runtime path;
 - broader template expansion remains a confirmed product direction, but the exact handling policy for unknown layouts is still open.
 
 ### 2. Stabilize the current baseline
@@ -66,11 +68,14 @@ Immediate checks:
 - avoid treating the current worktree as a frozen release baseline;
 - keep `Aierfuke 05`, `Paini 07`, and `tianrun 57` as regression anchors.
 
-### 3. Switch runtime planning to PostgreSQL-first
+### 3. Split runtime planning by delivery mode
 
-From this point, new deployment and auth work should target PostgreSQL, not the default SQLite runtime.
+From this point, runtime planning has two paths:
 
-Immediate execution order:
+- desktop pilot: local SQLite plus explicit app data directories;
+- web/on-prem bridge: PostgreSQL plus persistent Docker volumes.
+
+Immediate execution order for the web/on-prem bridge:
 
 1. Provision local PostgreSQL for the project.
 2. Set `DYNNO_DATABASE_URL` in `backend/.env`.
@@ -130,7 +135,8 @@ Priority order:
 
 ### Phase 2: Pilot platform baseline
 
-- PostgreSQL runtime;
+- desktop/offline delivery target;
+- PostgreSQL runtime for web/on-prem bridge;
 - internal auth;
 - deploy packaging;
 - persistent volumes for uploads and OCR outputs;
