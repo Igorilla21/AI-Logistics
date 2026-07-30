@@ -20,3 +20,7 @@ def test_tesseract_settings_have_safe_defaults() -> None:
 def test_database_url_points_to_project_local_path_in_test_env() -> None:
     assert settings.database_url.startswith("sqlite+pysqlite:///")
     assert ".tmp/pytest/backend-tests.db" in settings.database_url
+
+
+def test_frontend_static_dir_is_disabled_by_default() -> None:
+    assert settings.frontend_static_dir is None

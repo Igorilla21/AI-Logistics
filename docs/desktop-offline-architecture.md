@@ -99,12 +99,15 @@ Shutdown:
 
 The current repository includes a development desktop launcher:
 
+- `scripts/build-desktop-frontend.ps1`
+- `scripts/start-desktop.ps1`
+- `scripts/stop-desktop.ps1`
 - `scripts/start-desktop-dev.ps1`
 - `scripts/stop-desktop-dev.ps1`
 - `scripts/DynnoDesktopLauncher.cmd`
 - `scripts/DynnoDesktopStop.cmd`
 
-It starts the existing FastAPI backend and Vite frontend on `127.0.0.1`, stores runtime data under `%APPDATA%\DynnoCustoms\desktop-dev`, and keeps Docker out of the local desktop path.
+The default launcher serves the built React frontend from the local FastAPI process on `127.0.0.1:8100`, stores runtime data under `%APPDATA%\DynnoCustoms\desktop`, and keeps Docker/Vite out of the local desktop runtime. The `desktop-dev` scripts remain available for UI development.
 
 See `docs/desktop-launcher.md` for usage and limits.
 

@@ -53,10 +53,11 @@ See `docs/security-dependency-pass.md` and `docs/desktop-offline-architecture.md
 
 ## Desktop Launcher
 
-The first desktop-style local launcher runs the existing React/FastAPI workflow on `127.0.0.1` and stores runtime data under `%APPDATA%\DynnoCustoms\desktop-dev`:
+The first desktop-style local launcher runs the existing React/FastAPI workflow on `127.0.0.1` and stores runtime data under `%APPDATA%\DynnoCustoms\desktop`:
 
 ```powershell
-.\scripts\start-desktop-dev.ps1
+.\scripts\build-desktop-frontend.ps1
+.\scripts\start-desktop.ps1
 ```
 
 See `docs/desktop-launcher.md` for requirements, stop commands, ports, and data layout.

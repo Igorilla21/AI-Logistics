@@ -6,14 +6,31 @@ Last updated: 2026-07-30
 
 The desktop launcher is the first practical bridge between the current web stack and the offline desktop product.
 
-It does not package a native installer yet. It starts the existing React/FastAPI workflow as local workstation processes and stores runtime data under the user's application data directory.
+It does not package a native installer yet. It runs the existing React/FastAPI workflow locally and stores runtime data under the user's application data directory.
+
+There are two launcher modes:
+
+- static desktop launcher: one FastAPI process serves both API and the built React UI;
+- development launcher: FastAPI plus Vite dev server for UI iteration.
+
+Use the static launcher by default.
+
+## Build Frontend
+
+Before the static launcher:
+
+```powershell
+.\scripts\build-desktop-frontend.ps1
+```
+
+The build sets `VITE_DYNNO_API_BASE=/api`, so the frontend calls the local same-origin backend.
 
 ## Start
 
 From the repository root:
 
 ```powershell
-.\scripts\start-desktop-dev.ps1
+.\scripts\start-desktop.ps1
 ```
 
 For double-click usage:
@@ -25,10 +42,10 @@ scripts\DynnoDesktopLauncher.cmd
 The launcher opens:
 
 ```text
-http://127.0.0.1:5174
+http://127.0.0.1:8100
 ```
 
-The backend binds only to:
+The backend/API binds only to:
 
 ```text
 http://127.0.0.1:8100/api
@@ -37,7 +54,7 @@ http://127.0.0.1:8100/api
 ## Stop
 
 ```powershell
-.\scripts\stop-desktop-dev.ps1
+.\scripts\stop-desktop.ps1
 ```
 
 For double-click usage:
@@ -48,7 +65,13 @@ scripts\DynnoDesktopStop.cmd
 
 ## Runtime Data
 
-Default data root:
+Default static launcher data root:
+
+```text
+%APPDATA%\DynnoCustoms\desktop
+```
+
+Development launcher data root:
 
 ```text
 %APPDATA%\DynnoCustoms\desktop-dev
@@ -57,7 +80,7 @@ Default data root:
 Layout:
 
 ```text
-%APPDATA%\DynnoCustoms\desktop-dev\
+%APPDATA%\DynnoCustoms\desktop\
   data\
     dynno.sqlite
   uploads\
@@ -73,34 +96,43 @@ Layout:
 ## Requirements
 
 - `backend\.venv` must exist and include the editable backend install.
-- `frontend\node_modules` must exist.
-- Node.js must be available on `PATH`, or `DYNNO_NODE_EXE` must point to `node.exe`.
+- `frontend\node_modules` must exist to build the frontend.
+- Node.js must be available on `PATH`, or `DYNNO_NODE_EXE` must point to `node.exe` for the build script.
+- `frontend\dist\index.html` must exist before starting the static launcher.
 - Tesseract must be available through `DYNNO_TESSERACT_CMD`, the default Windows install path, or `PATH`.
 
 ## Useful Options
 
 ```powershell
-.\scripts\start-desktop-dev.ps1 -BackendPort 8100 -FrontendPort 5174 -NoOpen
+.\scripts\start-desktop.ps1 -Port 8100 -NoOpen
 ```
 
 Use a custom data root:
 
 ```powershell
-.\scripts\start-desktop-dev.ps1 -DataRoot "$env:LOCALAPPDATA\DynnoCustoms\desktop-test"
-.\scripts\stop-desktop-dev.ps1 -DataRoot "$env:LOCALAPPDATA\DynnoCustoms\desktop-test"
+.\scripts\start-desktop.ps1 -DataRoot "$env:LOCALAPPDATA\DynnoCustoms\desktop-test"
+.\scripts\stop-desktop.ps1 -DataRoot "$env:LOCALAPPDATA\DynnoCustoms\desktop-test"
 ```
 
 Use a specific Node executable:
 
 ```powershell
-.\scripts\start-desktop-dev.ps1 -NodeExe "C:\Program Files\nodejs\node.exe"
+.\scripts\build-desktop-frontend.ps1 -NodeExe "C:\Program Files\nodejs\node.exe"
+```
+
+Development mode remains available:
+
+```powershell
+.\scripts\start-desktop-dev.ps1
+.\scripts\stop-desktop-dev.ps1
 ```
 
 ## Security Posture
 
-The launcher:
+The static launcher:
 
 - binds backend and frontend to `127.0.0.1`;
+- serves the React build from the local FastAPI process;
 - uses local SQLite;
 - stores uploads, OCR temp files, OCR output, logs, and database files locally;
 - keeps registration closed after the first bootstrap user;
