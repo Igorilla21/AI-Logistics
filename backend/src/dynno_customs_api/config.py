@@ -1,9 +1,16 @@
 from pathlib import Path
+import sys
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-ROOT_DIR = Path(__file__).resolve().parents[3]
+def _root_dir() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parents[3]
+
+
+ROOT_DIR = _root_dir()
 SCHEMAS_DIR = ROOT_DIR / "schemas"
 TEMP_DIR = ROOT_DIR / ".tmp"
 UPLOADS_DIR = ROOT_DIR / "uploads"

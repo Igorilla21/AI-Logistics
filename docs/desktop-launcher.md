@@ -95,16 +95,38 @@ Layout:
 
 ## Requirements
 
-- `backend\.venv` must exist and include the editable backend install.
+- `backend\.venv` must exist and include the editable backend install, or `dist\desktop\dynno-backend.exe` must exist.
 - `frontend\node_modules` must exist to build the frontend.
 - Node.js must be available on `PATH`, or `DYNNO_NODE_EXE` must point to `node.exe` for the build script.
 - `frontend\dist\index.html` must exist before starting the static launcher.
 - Tesseract must be available through `DYNNO_TESSERACT_CMD`, the default Windows install path, or `PATH`.
 
+## Backend Executable
+
+Build the backend sidecar executable:
+
+```powershell
+.\scripts\build-backend-exe.ps1 -Clean
+```
+
+Default output:
+
+```text
+dist\desktop\dynno-backend.exe
+```
+
+When this file exists, `start-desktop.ps1` uses it automatically instead of `backend\.venv\Scripts\python.exe`.
+
 ## Useful Options
 
 ```powershell
 .\scripts\start-desktop.ps1 -Port 8100 -NoOpen
+```
+
+Use a specific backend executable:
+
+```powershell
+.\scripts\start-desktop.ps1 -BackendExe ".\dist\desktop\dynno-backend.exe"
 ```
 
 Use a custom data root:

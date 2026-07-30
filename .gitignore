@@ -2,6 +2,7 @@
 backend/.venv/
 frontend/node_modules/
 frontend/dist/
+dist/
 frontend/*.tsbuildinfo
 frontend/vite.config.d.ts
 frontend/vite.config.js

@@ -57,10 +57,12 @@ The first desktop-style local launcher runs the existing React/FastAPI workflow 
 
 ```powershell
 .\scripts\build-desktop-frontend.ps1
+.\scripts\build-backend-exe.ps1 -Clean
 .\scripts\start-desktop.ps1
 ```
 
 See `docs/desktop-launcher.md` for requirements, stop commands, ports, and data layout.
+See `docs/backend-executable.md` for backend sidecar packaging.
 
 ## Current Status
 

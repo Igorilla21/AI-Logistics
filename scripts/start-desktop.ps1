@@ -1,6 +1,7 @@
 param(
     [int]$Port = 8100,
     [string]$DataRoot = "",
+    [string]$BackendExe = "",
     [switch]$NoOpen,
     [int]$TimeoutSeconds = 45
 )
@@ -9,10 +10,20 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $BackendPython = Join-Path $RepoRoot "backend\.venv\Scripts\python.exe"
+$DefaultBackendExe = Join-Path $RepoRoot "dist\desktop\dynno-backend.exe"
 $FrontendDist = Join-Path $RepoRoot "frontend\dist"
 
-if (-not (Test-Path $BackendPython)) {
-    throw "Backend virtualenv is missing. Expected: $BackendPython"
+if (-not $BackendExe -and (Test-Path $DefaultBackendExe)) {
+    $BackendExe = $DefaultBackendExe
+}
+
+if ($BackendExe) {
+    if (-not (Test-Path $BackendExe)) {
+        throw "Backend executable was provided but does not exist: $BackendExe"
+    }
+    $BackendExe = (Resolve-Path $BackendExe).Path
+} elseif (-not (Test-Path $BackendPython)) {
+    throw "Backend virtualenv is missing and no backend executable was found. Expected: $BackendPython or $DefaultBackendExe"
 }
 
 if (-not (Test-Path (Join-Path $FrontendDist "index.html"))) {
@@ -63,6 +74,18 @@ function Wait-ForHttp {
     throw "Timed out waiting for $Url"
 }
 
+function Get-ListeningProcessId {
+    param([int]$Port)
+
+    $Connection = Get-NetTCPConnection -LocalAddress "127.0.0.1" -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($Connection) {
+        return [int]$Connection.OwningProcess
+    }
+
+    return $null
+}
+
 if (-not $DataRoot) {
     $DataRoot = Join-Path $env:APPDATA "DynnoCustoms\desktop"
 }
@@ -107,20 +130,33 @@ $env:DYNNO_OCR_LANGS = "eng+rus"
 $BackendOut = Join-Path $LogDir "backend.out.log"
 $BackendErr = Join-Path $LogDir "backend.err.log"
 
-$BackendArgs = @(
-    "-m",
-    "uvicorn",
-    "dynno_customs_api.main:app",
-    "--app-dir",
-    (Join-Path $RepoRoot "backend\src"),
-    "--host",
-    "127.0.0.1",
-    "--port",
-    [string]$Port
-)
+if ($BackendExe) {
+    $BackendFilePath = $BackendExe
+    $BackendArgs = @(
+        "--host",
+        "127.0.0.1",
+        "--port",
+        [string]$Port,
+        "--frontend-static-dir",
+        $FrontendDist
+    )
+} else {
+    $BackendFilePath = $BackendPython
+    $BackendArgs = @(
+        "-m",
+        "uvicorn",
+        "dynno_customs_api.main:app",
+        "--app-dir",
+        (Join-Path $RepoRoot "backend\src"),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        [string]$Port
+    )
+}
 
 $BackendProcess = Start-Process `
-    -FilePath $BackendPython `
+    -FilePath $BackendFilePath `
     -ArgumentList $BackendArgs `
     -WorkingDirectory $RepoRoot `
     -RedirectStandardOutput $BackendOut `
@@ -132,10 +168,16 @@ try {
     Wait-ForHttp "$AppUrl/api/health" $TimeoutSeconds
     Wait-ForHttp $AppUrl $TimeoutSeconds
 } catch {
-    if ($BackendProcess -and -not $BackendProcess.HasExited) {
-        Stop-Process -Id $BackendProcess.Id -Force
+    $ProcessIds = @((Get-ListeningProcessId -Port $Port), $BackendProcess.Id) | Where-Object { $_ } | Select-Object -Unique
+    foreach ($ProcessId in $ProcessIds) {
+        Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
     }
     throw
+}
+
+$BackendServerPid = Get-ListeningProcessId -Port $Port
+if (-not $BackendServerPid) {
+    $BackendServerPid = $BackendProcess.Id
 }
 
 $State = [ordered]@{
@@ -144,7 +186,9 @@ $State = [ordered]@{
     data_root = $DataRoot
     port = $Port
     app_url = $AppUrl
-    backend_pid = $BackendProcess.Id
+    backend_pid = $BackendServerPid
+    backend_launcher_pid = $BackendProcess.Id
+    backend_exe = $BackendExe
     frontend_static_dir = $FrontendDist
     logs = @{
         backend_out = $BackendOut
