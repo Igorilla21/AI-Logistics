@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from dynno_customs_api.config import ROOT_DIR, settings
+from dynno_customs_api.config import settings
 from dynno_customs_api.models.domain import DocumentPackRecord, OcrDocumentResultRecord
 from dynno_customs_api.services.document_pack_store import document_pack_store
 from dynno_customs_api.services.ocr_provider import OcrProviderRegistry
+from dynno_customs_api.services.storage_paths import make_runtime_path_ref
 from dynno_customs_api.services.tesseract_ocr import TesseractOcrProvider
 
 
@@ -54,6 +55,6 @@ def _persist_raw_text(pack_id: UUID, result: OcrDocumentResultRecord) -> OcrDocu
 
     return result.model_copy(
         update={
-            "raw_text_ref": str(output_path.relative_to(ROOT_DIR)),
+            "raw_text_ref": make_runtime_path_ref(output_path, base_parent=settings.ocr_output_dir.parent),
         }
     )

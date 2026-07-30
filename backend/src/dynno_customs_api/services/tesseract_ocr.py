@@ -10,7 +10,7 @@ import fitz
 import pytesseract
 from PIL import Image, UnidentifiedImageError
 
-from dynno_customs_api.config import ROOT_DIR, settings
+from dynno_customs_api.config import settings
 from dynno_customs_api.models.domain import (
     BoundingBoxRecord,
     DocumentFileRecord,
@@ -18,6 +18,7 @@ from dynno_customs_api.models.domain import (
     OcrPageResultRecord,
     OcrTextLineRecord,
 )
+from dynno_customs_api.services.storage_paths import resolve_runtime_path_ref
 
 
 IMAGE_CONTENT_TYPES = {
@@ -111,10 +112,7 @@ def run_tesseract_ocr(document: DocumentFileRecord) -> OcrDocumentResultRecord:
 
 
 def resolve_document_path(stored_path: str) -> Path:
-    source_path = Path(stored_path)
-    if source_path.is_absolute():
-        return source_path
-    return ROOT_DIR / source_path
+    return resolve_runtime_path_ref(stored_path, base_parents=[settings.uploads_dir.parent])
 
 
 def _iter_page_images(*, source_path: Path, content_type: str) -> Iterator[tuple[int, Image.Image]]:

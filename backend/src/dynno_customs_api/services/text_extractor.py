@@ -5,7 +5,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from dynno_customs_api.config import ROOT_DIR
+from dynno_customs_api.config import settings
 from dynno_customs_api.models.domain import (
     BooleanFieldRecord,
     DateFieldRecord,
@@ -17,6 +17,7 @@ from dynno_customs_api.models.domain import (
     OcrTextLineRecord,
     StringFieldRecord,
 )
+from dynno_customs_api.services.storage_paths import resolve_runtime_path_ref
 
 
 MONTHS = {
@@ -98,7 +99,7 @@ def read_raw_text(raw_text_ref: str | None) -> str | None:
         return None
     raw_text_path = Path(raw_text_ref)
     if not raw_text_path.is_absolute():
-        raw_text_path = ROOT_DIR / raw_text_path
+        raw_text_path = resolve_runtime_path_ref(raw_text_ref, base_parents=[settings.ocr_output_dir.parent])
     if not raw_text_path.exists():
         return None
     return raw_text_path.read_text(encoding="utf-8")

@@ -122,6 +122,17 @@ def test_resolve_document_path_uses_repo_root_for_relative_paths() -> None:
     assert resolve_document_path("uploads/sample/invoice.pdf") == ROOT_DIR / "uploads" / "sample" / "invoice.pdf"
 
 
+def test_resolve_document_path_uses_configured_uploads_root_for_desktop_mode(monkeypatch, tmp_path) -> None:
+    uploads_root = tmp_path / "desktop-data" / "uploads"
+    invoice_path = uploads_root / "sample" / "invoice.pdf"
+    invoice_path.parent.mkdir(parents=True, exist_ok=True)
+    invoice_path.write_text("invoice", encoding="utf-8")
+
+    monkeypatch.setattr(settings, "uploads_dir", uploads_root)
+
+    assert resolve_document_path("uploads/sample/invoice.pdf") == invoice_path
+
+
 def test_run_tesseract_ocr_appends_embedded_pdf_text(monkeypatch) -> None:
     pdf_path = _test_dir() / "ocr-embedded.pdf"
     document = fitz.open()
