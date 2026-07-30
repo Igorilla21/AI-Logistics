@@ -95,6 +95,19 @@ Shutdown:
 2. Shell stops the FastAPI sidecar.
 3. In-flight OCR/validation should either finish cleanly or mark the run as interrupted.
 
+## Current Launcher Bridge
+
+The current repository includes a development desktop launcher:
+
+- `scripts/start-desktop-dev.ps1`
+- `scripts/stop-desktop-dev.ps1`
+- `scripts/DynnoDesktopLauncher.cmd`
+- `scripts/DynnoDesktopStop.cmd`
+
+It starts the existing FastAPI backend and Vite frontend on `127.0.0.1`, stores runtime data under `%APPDATA%\DynnoCustoms\desktop-dev`, and keeps Docker out of the local desktop path.
+
+See `docs/desktop-launcher.md` for usage and limits.
+
 ## Offline Security Requirements
 
 The desktop pilot must:
