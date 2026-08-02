@@ -1,6 +1,8 @@
 from dynno_customs_api.models.api import (
     EvidenceResponse,
+    FieldOverrideResponse,
     NormalizedDocumentResponse,
+    ReviewDecisionResponse,
     ValidationReportResponse,
     ValidationRunResponse,
     ValidationRunSummaryResponse,
@@ -8,11 +10,27 @@ from dynno_customs_api.models.api import (
     ValidationResultResponse,
     ValidationSummary,
 )
-from dynno_customs_api.models.domain import NormalizedDocumentRecord, ValidationReportRecord
+from dynno_customs_api.models.domain import FieldOverrideRecord, NormalizedDocumentRecord, ValidationReportRecord
 from dynno_customs_api.services.validation_workflow import ValidationWorkflowResult
 
 
-def to_normalized_document_response(document: NormalizedDocumentRecord) -> NormalizedDocumentResponse:
+def to_normalized_document_response(
+    document: NormalizedDocumentRecord,
+    overrides: tuple[FieldOverrideRecord, ...] = (),
+) -> NormalizedDocumentResponse:
+    fields = document.fields.model_dump(exclude_none=True)
+    for item in overrides:
+        if item.document_id != document.document_id or item.field_key not in fields:
+            continue
+        field_payload = fields[item.field_key]
+        if isinstance(field_payload, dict):
+            field_payload["machine_value"] = item.original_value
+            field_payload["operator_override"] = {
+                "value": item.value,
+                "reason": item.reason,
+                "updated_by_name": item.updated_by_name,
+                "updated_at": item.updated_at,
+            }
     return NormalizedDocumentResponse(
         schema_version=document.schema_version,
         document_id=document.document_id,
@@ -24,7 +42,7 @@ def to_normalized_document_response(document: NormalizedDocumentRecord) -> Norma
         language=document.language,
         raw_text_ref=document.raw_text_ref,
         extraction_status=document.extraction_status,
-        fields=document.fields.model_dump(exclude_none=True),
+        fields=fields,
         line_items=[item.model_dump(exclude_none=True) for item in document.line_items],
         evidence=[
             EvidenceResponse(
@@ -93,6 +111,14 @@ def group_validation_results(report: ValidationReportRecord) -> ValidationResult
 
 def to_validation_run_response(result: ValidationWorkflowResult) -> ValidationRunResponse:
     report_response = to_validation_report_response(result.report)
+    has_pending_changes = any(item.updated_at > result.report.generated_at for item in result.field_overrides)
+    decision = result.review_decision
+    if decision is not None and decision.report_id == result.report.report_id and not has_pending_changes:
+        review_status = decision.status
+    elif has_pending_changes:
+        review_status = "changes_pending"
+    else:
+        review_status = "pending_review"
     return ValidationRunResponse(
         run_id=result.report.report_id,
         pack_id=result.pack.pack_id,
@@ -102,12 +128,25 @@ def to_validation_run_response(result: ValidationWorkflowResult) -> ValidationRu
         summary=report_response.summary,
         grouped_results=group_validation_results(result.report),
         report=report_response,
-        documents=[to_normalized_document_response(item) for item in result.pack.normalized_documents],
+        documents=[to_normalized_document_response(item, result.field_overrides) for item in result.pack.normalized_documents],
+        field_overrides=[FieldOverrideResponse.model_validate(item.model_dump()) for item in result.field_overrides],
+        review_status=review_status,
+        has_pending_changes=has_pending_changes,
+        review_decision=ReviewDecisionResponse.model_validate(decision.model_dump()) if decision else None,
     )
 
 
 def to_validation_run_summary_response(result: ValidationWorkflowResult) -> ValidationRunSummaryResponse:
     report_response = to_validation_report_response(result.report)
+    has_pending_changes = any(item.updated_at > result.report.generated_at for item in result.field_overrides)
+    decision = result.review_decision
+    review_status = (
+        decision.status
+        if decision is not None and decision.report_id == result.report.report_id and not has_pending_changes
+        else "changes_pending"
+        if has_pending_changes
+        else "pending_review"
+    )
     return ValidationRunSummaryResponse(
         run_id=result.report.report_id,
         pack_id=result.pack.pack_id,
@@ -118,4 +157,6 @@ def to_validation_run_summary_response(result: ValidationWorkflowResult) -> Vali
         summary=report_response.summary,
         document_count=len(result.pack.normalized_documents),
         file_names=[item.file_name for item in result.pack.files],
+        review_status=review_status,
+        confirmed_at=decision.confirmed_at if decision and review_status == decision.status else None,
     )

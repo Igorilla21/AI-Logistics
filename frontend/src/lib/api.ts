@@ -91,6 +91,13 @@ export type NormalizedField = {
   text_snippet?: string | null;
   derived?: boolean | null;
   unit?: string | null;
+  machine_value?: unknown;
+  operator_override?: {
+    value: unknown;
+    reason: string;
+    updated_by_name: string;
+    updated_at: string;
+  } | null;
   [key: string]: unknown;
 };
 
@@ -132,6 +139,35 @@ export type ValidationRunResponse = {
     results: ValidationResult[];
   };
   documents: NormalizedDocument[];
+  field_overrides: FieldOverride[];
+  review_status: "pending_review" | "changes_pending" | "confirmed" | "confirmed_with_exceptions" | string;
+  has_pending_changes: boolean;
+  review_decision?: ReviewDecision | null;
+};
+
+export type FieldOverride = {
+  override_id: string;
+  pack_id: string;
+  document_id: string;
+  field_key: string;
+  original_value?: unknown;
+  value: unknown;
+  reason: string;
+  updated_by_user_id: string;
+  updated_by_name: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ReviewDecision = {
+  decision_id: string;
+  pack_id: string;
+  report_id: string;
+  status: "confirmed" | "confirmed_with_exceptions";
+  comment?: string | null;
+  confirmed_by_user_id: string;
+  confirmed_by_name: string;
+  confirmed_at: string;
 };
 
 export type ValidationRunSummary = {
@@ -144,6 +180,8 @@ export type ValidationRunSummary = {
   summary: ValidationSummary;
   document_count: number;
   file_names: string[];
+  review_status: string;
+  confirmed_at?: string | null;
 };
 
 export type ValidationRunListResponse = {
@@ -259,4 +297,55 @@ export function fetchValidationRuns(authToken: string): Promise<ValidationRunLis
 
 export function fetchValidationRun(packId: string, authToken: string): Promise<ValidationRunResponse> {
   return request<ValidationRunResponse>(`/validation-runs/${packId}`, undefined, authToken);
+}
+
+export function saveFieldOverride(
+  packId: string,
+  documentId: string,
+  fieldKey: string,
+  payload: { value: unknown; reason: string },
+  authToken: string,
+): Promise<ValidationRunResponse> {
+  return request<ValidationRunResponse>(
+    `/validation-runs/${packId}/documents/${documentId}/fields/${encodeURIComponent(fieldKey)}/override`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    authToken,
+  );
+}
+
+export function removeFieldOverride(
+  packId: string,
+  documentId: string,
+  fieldKey: string,
+  authToken: string,
+): Promise<ValidationRunResponse> {
+  return request<ValidationRunResponse>(
+    `/validation-runs/${packId}/documents/${documentId}/fields/${encodeURIComponent(fieldKey)}/override`,
+    { method: "DELETE" },
+    authToken,
+  );
+}
+
+export function revalidateRun(packId: string, authToken: string): Promise<ValidationRunResponse> {
+  return request<ValidationRunResponse>(`/validation-runs/${packId}/revalidate`, { method: "POST" }, authToken);
+}
+
+export function confirmReview(
+  packId: string,
+  payload: { status: "confirmed" | "confirmed_with_exceptions"; comment?: string | null },
+  authToken: string,
+): Promise<ValidationRunResponse> {
+  return request<ValidationRunResponse>(
+    `/validation-runs/${packId}/confirm`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    authToken,
+  );
 }

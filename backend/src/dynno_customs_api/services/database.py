@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, create_engine
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, UniqueConstraint, create_engine
 from sqlalchemy.engine import Engine
 
 from dynno_customs_api.config import settings
@@ -108,6 +108,32 @@ auth_sessions_table = Table(
     Column("created_at", DateTime(timezone=True), nullable=False, index=True),
     Column("expires_at", DateTime(timezone=True), nullable=False, index=True),
     Column("revoked_at", DateTime(timezone=True), nullable=True, index=True),
+    Column("payload", JSON, nullable=False),
+)
+
+field_overrides_table = Table(
+    "field_overrides",
+    metadata,
+    Column("override_id", String(36), primary_key=True),
+    Column("pack_id", String(36), ForeignKey("document_packs.pack_id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("document_id", String(36), nullable=False, index=True),
+    Column("field_key", String(128), nullable=False, index=True),
+    Column("updated_by_user_id", String(36), ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False, index=True),
+    Column("created_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("updated_at", DateTime(timezone=True), nullable=False, index=True),
+    Column("payload", JSON, nullable=False),
+    UniqueConstraint("pack_id", "document_id", "field_key", name="uq_field_overrides_target"),
+)
+
+review_decisions_table = Table(
+    "review_decisions",
+    metadata,
+    Column("decision_id", String(36), primary_key=True),
+    Column("pack_id", String(36), ForeignKey("document_packs.pack_id", ondelete="CASCADE"), nullable=False, unique=True, index=True),
+    Column("report_id", String(36), ForeignKey("validation_reports.report_id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("status", String(64), nullable=False, index=True),
+    Column("confirmed_by_user_id", String(36), ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False, index=True),
+    Column("confirmed_at", DateTime(timezone=True), nullable=False, index=True),
     Column("payload", JSON, nullable=False),
 )
 

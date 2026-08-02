@@ -9,6 +9,24 @@ confidence, and rule results, but the operator cannot correct an extraction or
 explicitly finish a review. The first pilot needs a small auditable workflow
 that turns a machine-generated report into an operator-reviewed result.
 
+## Implementation Status
+
+Implemented on 2026-08-02:
+
+- persisted top-level field overrides with the machine extraction preserved;
+- effective-value rule reruns without overwriting normalized OCR output;
+- authenticated override, remove, revalidate, and confirm API routes;
+- confirmation blocking while corrected values are pending or error-level
+  validation issues remain;
+- `confirmed` and `confirmed_with_exceptions` decisions with operator, time,
+  report revision, and comment;
+- frontend controls for correcting existing fields, adding OCR-missed fields,
+  restoring machine values, rerunning rules, and confirming the review;
+- history/response metadata for review status and confirmation time.
+
+Line-item editing, multi-user approval, and signatures remain outside this
+first slice.
+
 ## Evidence From the Current Pilot Flow
 
 The clean portable E2E run on `Denkim 03` completed as `validated`, restored

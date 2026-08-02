@@ -1300,6 +1300,76 @@ strong {
   color: #5f718d;
 }
 
+.field-badge--operator {
+  background: rgba(96, 76, 212, 0.14);
+  color: #5b43c5;
+}
+
+.field-add-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border: 1px dashed #bdc9df;
+  border-radius: 18px;
+  background: rgba(246, 248, 253, 0.72);
+}
+
+.field-add-control > div {
+  display: grid;
+  gap: 3px;
+  margin-right: auto;
+}
+
+.field-add-control select,
+.field-override-editor input,
+.field-override-editor textarea,
+.review-decision textarea {
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e7;
+  border-radius: 12px;
+  background: #fff;
+  color: #1e3458;
+  font: inherit;
+}
+
+.field-add-control select {
+  min-width: 210px;
+}
+
+.field-override-editor {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(92, 72, 194, 0.24);
+  border-radius: 14px;
+  background: rgba(244, 241, 255, 0.72);
+}
+
+.field-override-editor--missing {
+  margin-bottom: 14px;
+}
+
+.field-override-editor label,
+.review-decision__action label {
+  display: grid;
+  gap: 6px;
+  color: #516682;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.field-override-editor textarea,
+.review-decision textarea {
+  resize: vertical;
+}
+
+.field-correction-button {
+  justify-self: start;
+}
+
 .field-grid__detail,
 .field-grid__snippet {
   display: grid;
@@ -1343,6 +1413,51 @@ strong {
 
 .field-grid--line-item {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.review-decision {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  justify-content: space-between;
+  padding: 20px;
+  border: 1px solid #dce4f2;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.review-decision--changes_pending {
+  border-color: rgba(92, 72, 194, 0.32);
+  background: rgba(244, 241, 255, 0.78);
+}
+
+.review-decision--confirmed,
+.review-decision--confirmed_with_exceptions {
+  border-color: rgba(48, 181, 87, 0.28);
+  background: rgba(239, 251, 243, 0.8);
+}
+
+.review-decision__copy {
+  display: grid;
+  gap: 6px;
+}
+
+.review-decision__copy h2,
+.review-decision__copy p,
+.review-decision blockquote {
+  margin: 0;
+}
+
+.review-decision__copy p,
+.review-decision blockquote {
+  color: #596d8a;
+  line-height: 1.55;
+}
+
+.review-decision__action {
+  display: grid;
+  gap: 10px;
+  width: min(420px, 100%);
 }
 
 .detail-empty,

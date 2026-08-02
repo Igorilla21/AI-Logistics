@@ -13,6 +13,7 @@ import {
   ApiError,
   AuthBootstrapStatusResponse,
   AuthUser,
+  confirmReview,
   createValidationRun,
   fetchAuthBootstrapStatus,
   fetchCurrentUser,
@@ -27,7 +28,10 @@ import {
   NormalizedFieldValue,
   NormalizedLineItem,
   logoutAuth,
+  revalidateRun,
   registerAuth,
+  removeFieldOverride,
+  saveFieldOverride,
   ValidationResult,
   ValidationRunResponse,
   ValidationRunSummary,
@@ -108,12 +112,29 @@ type ExtractionFieldView = {
   key: string;
   label: string;
   normalizedValue: string | null;
+  machineValue: string | null;
+  operatorOverrideReason: string | null;
+  overridden: boolean;
   pageNo: number | null;
   primaryValue: string;
   rawValue: string | null;
   snippet: string | null;
   structured: boolean;
 };
+
+type EditingField = {
+  documentId: string;
+  fieldKey: string;
+};
+
+const OPERATOR_FIELD_OPTIONS = [
+  "shipper_name", "buyer_name", "seller_name", "consignee_name", "manufacturer_name",
+  "contract_no", "contract_date", "addendum_no", "addendum_date", "invoice_no", "invoice_date",
+  "payment_terms", "incoterms", "currency", "container_no", "gross_weight_kg", "net_weight_kg",
+  "package_weight_kg", "empty_package_weight_kg", "has_pallets", "pallet_weight_kg", "pallet_quantity",
+  "items_quantity", "packages_quantity", "package_type", "bl_no", "bl_date", "batch_no",
+  "manufacture_date", "expiry_date", "cargo_description", "total_amount", "document_presence", "origin_country",
+] as const;
 
 const EXTRACTION_FIELD_PRIORITY: Record<string, number> = {
   seller_name: 100,
@@ -566,6 +587,7 @@ function getFieldStringValue(value: NormalizedFieldValue | undefined): string | 
 
 function buildExtractionFieldView(key: string, value: NormalizedFieldValue): ExtractionFieldView {
   if (isStructuredField(value)) {
+    const operatorOverride = isRecord(value.operator_override) ? value.operator_override : null;
     return {
       confidence: typeof value.confidence === "number" ? value.confidence : null,
       derived: value.derived === true,
@@ -574,6 +596,10 @@ function buildExtractionFieldView(key: string, value: NormalizedFieldValue): Ext
       normalizedValue: hasMeaningfulValue(value.normalized_value)
         ? formatMeasuredValue(value.normalized_value, typeof value.unit === "string" ? value.unit : null)
         : null,
+      machineValue: hasMeaningfulValue(value.machine_value) ? formatValue(value.machine_value) : null,
+      operatorOverrideReason:
+        operatorOverride && typeof operatorOverride.reason === "string" ? operatorOverride.reason : null,
+      overridden: operatorOverride !== null,
       pageNo: typeof value.page_no === "number" ? value.page_no : null,
       primaryValue: formatMeasuredValue(
         value.value ?? value.normalized_value ?? value.raw_value,
@@ -591,6 +617,9 @@ function buildExtractionFieldView(key: string, value: NormalizedFieldValue): Ext
     key,
     label: formatFieldLabel(key),
     normalizedValue: null,
+    machineValue: null,
+    operatorOverrideReason: null,
+    overridden: false,
     pageNo: null,
     primaryValue: formatValue(value),
     rawValue: null,
@@ -1131,6 +1160,12 @@ export default function App() {
   const [schemas, setSchemas] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeStageId, setActiveStageId] = useState<string | null>(null);
+  const [editingField, setEditingField] = useState<EditingField | null>(null);
+  const [newFieldKey, setNewFieldKey] = useState("");
+  const [overrideValue, setOverrideValue] = useState("");
+  const [overrideReason, setOverrideReason] = useState("");
+  const [reviewComment, setReviewComment] = useState("");
+  const [isReviewSubmitting, setIsReviewSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const deferredSearchQuery = useDeferredValue(searchQuery.trim().toLowerCase());
@@ -1478,6 +1513,146 @@ export default function App() {
       .filter((item) => item.fields.length > 0),
     [activeStage],
   );
+
+  const missingFieldOptions = useMemo(() => {
+    const presentKeys = new Set(Object.keys(activeStage?.document?.fields ?? {}));
+    return OPERATOR_FIELD_OPTIONS.filter((key) => !presentKeys.has(key));
+  }, [activeStage]);
+
+  const hasBlockingReviewIssues = Boolean(
+    run && (run.grouped_results.failed.length > 0 || run.grouped_results.needs_review.length > 0),
+  );
+  const hasReviewExceptions = Boolean(run?.report.results.some((item) => item.status !== "passed"));
+
+  function applyRunResponse(response: ValidationRunResponse) {
+    setRun(response);
+    const stages = STAGE_DEFINITIONS.map((stageDefinition, index) => buildStage(response, stageDefinition, index + 1));
+    if (!activeStageId || !stages.some((stage) => stage.id === activeStageId)) {
+      setActiveStageId(getDefaultStageId(stages));
+    }
+  }
+
+  function startFieldEdit(fieldKey: string, currentValue = "", reason = "") {
+    if (!activeStage?.document) {
+      return;
+    }
+    setEditingField({ documentId: activeStage.document.document_id, fieldKey });
+    setOverrideValue(currentValue === "—" ? "" : currentValue);
+    setOverrideReason(reason);
+    setError(null);
+  }
+
+  function cancelFieldEdit() {
+    setEditingField(null);
+    setOverrideValue("");
+    setOverrideReason("");
+  }
+
+  async function handleSaveFieldOverride() {
+    if (!authToken || !run || !editingField) {
+      return;
+    }
+    setIsReviewSubmitting(true);
+    setError(null);
+    try {
+      const response = await saveFieldOverride(
+        run.pack_id,
+        editingField.documentId,
+        editingField.fieldKey,
+        { value: overrideValue, reason: overrideReason },
+        authToken,
+      );
+      applyRunResponse(response);
+      cancelFieldEdit();
+      setNewFieldKey("");
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Unable to save field correction.");
+    } finally {
+      setIsReviewSubmitting(false);
+    }
+  }
+
+  async function handleRemoveFieldOverride() {
+    if (!authToken || !run || !editingField) {
+      return;
+    }
+    setIsReviewSubmitting(true);
+    setError(null);
+    try {
+      const response = await removeFieldOverride(
+        run.pack_id,
+        editingField.documentId,
+        editingField.fieldKey,
+        authToken,
+      );
+      applyRunResponse(response);
+      cancelFieldEdit();
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Unable to remove field correction.");
+    } finally {
+      setIsReviewSubmitting(false);
+    }
+  }
+
+  async function handleRevalidate() {
+    if (!authToken || !run) {
+      return;
+    }
+    setIsReviewSubmitting(true);
+    setError(null);
+    try {
+      const response = await revalidateRun(run.pack_id, authToken);
+      applyRunResponse(response);
+      const historyResponse = await fetchValidationRuns(authToken);
+      setHistory(historyResponse.items);
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Unable to rerun validation.");
+    } finally {
+      setIsReviewSubmitting(false);
+    }
+  }
+
+  async function handleConfirmReview() {
+    if (!authToken || !run) {
+      return;
+    }
+    setIsReviewSubmitting(true);
+    setError(null);
+    try {
+      const response = await confirmReview(
+        run.pack_id,
+        {
+          status: hasReviewExceptions ? "confirmed_with_exceptions" : "confirmed",
+          comment: reviewComment.trim() || null,
+        },
+        authToken,
+      );
+      applyRunResponse(response);
+      setReviewComment("");
+      const historyResponse = await fetchValidationRuns(authToken);
+      setHistory(historyResponse.items);
+    } catch (err) {
+      if (isApiError(err) && err.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Unable to confirm review.");
+    } finally {
+      setIsReviewSubmitting(false);
+    }
+  }
 
   function handleFilesChange(event: ChangeEvent<HTMLInputElement>) {
     setFiles(Array.from(event.target.files ?? []));
@@ -2114,6 +2289,69 @@ export default function App() {
                         </div>
                       </div>
 
+                      <div className="field-add-control">
+                        <div>
+                          <span className="section-eyebrow">Operator correction</span>
+                          <strong>Add a field that OCR did not extract</strong>
+                        </div>
+                        <select
+                          aria-label="Missing field"
+                          value={newFieldKey}
+                          onChange={(event) => setNewFieldKey(event.target.value)}
+                          disabled={isReviewSubmitting || missingFieldOptions.length === 0}
+                        >
+                          <option value="">Select missing field</option>
+                          {missingFieldOptions.map((fieldKey) => (
+                            <option key={fieldKey} value={fieldKey}>{formatFieldLabel(fieldKey)}</option>
+                          ))}
+                        </select>
+                        <button
+                          className="ghost-button"
+                          type="button"
+                          disabled={!newFieldKey || isReviewSubmitting}
+                          onClick={() => startFieldEdit(newFieldKey)}
+                        >
+                          Add field
+                        </button>
+                      </div>
+
+                      {editingField?.documentId === activeStage.document.document_id &&
+                      !activeStage.document.fields[editingField.fieldKey] ? (
+                        <div className="field-override-editor field-override-editor--missing">
+                          <strong>{formatFieldLabel(editingField.fieldKey)}</strong>
+                          <label>
+                            Correct value
+                            <input
+                              value={overrideValue}
+                              onChange={(event) => setOverrideValue(event.target.value)}
+                              placeholder="Enter the value verified in the source document"
+                            />
+                          </label>
+                          <label>
+                            Reason for correction
+                            <textarea
+                              value={overrideReason}
+                              onChange={(event) => setOverrideReason(event.target.value)}
+                              placeholder="Where and how this value was verified"
+                              rows={2}
+                            />
+                          </label>
+                          <div className="button-row">
+                            <button
+                              className="primary-button primary-button--inline"
+                              type="button"
+                              onClick={handleSaveFieldOverride}
+                              disabled={isReviewSubmitting || !overrideValue.trim() || overrideReason.trim().length < 2}
+                            >
+                              Save correction
+                            </button>
+                            <button className="ghost-button" type="button" onClick={cancelFieldEdit} disabled={isReviewSubmitting}>
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+
                       {activeFieldEntries.length > 0 || activeLineItemEntries.length > 0 ? (
                         <section className="extraction-review">
                           {activeFieldEntries.length > 0 ? (
@@ -2130,6 +2368,7 @@ export default function App() {
                                     <dd className="field-grid__value">{field.primaryValue}</dd>
 
                                     <div className="field-grid__meta">
+                                      {field.overridden ? <span className="field-badge field-badge--operator">Operator corrected</span> : null}
                                       {field.derived ? <span className="field-badge field-badge--derived">Derived</span> : null}
                                       {field.confidence !== null ? (
                                         <span className={`field-badge field-badge--${getConfidenceTone(field.confidence)}`}>
@@ -2140,6 +2379,20 @@ export default function App() {
                                         <span className="field-badge field-badge--page">Page {field.pageNo}</span>
                                       ) : null}
                                     </div>
+
+                                    {field.machineValue && field.machineValue !== field.primaryValue ? (
+                                      <div className="field-grid__detail">
+                                        <span>Machine extracted</span>
+                                        <strong>{field.machineValue}</strong>
+                                      </div>
+                                    ) : null}
+
+                                    {field.operatorOverrideReason ? (
+                                      <div className="field-grid__detail">
+                                        <span>Correction reason</span>
+                                        <strong>{field.operatorOverrideReason}</strong>
+                                      </div>
+                                    ) : null}
 
                                     {field.rawValue && field.rawValue !== field.primaryValue ? (
                                       <div className="field-grid__detail">
@@ -2159,6 +2412,56 @@ export default function App() {
                                       <div className="field-grid__snippet">
                                         <span>Source snippet</span>
                                         <p>{field.snippet}</p>
+                                      </div>
+                                    ) : null}
+
+                                    <button
+                                      className="link-button field-correction-button"
+                                      type="button"
+                                      onClick={() => startFieldEdit(field.key, field.primaryValue, field.operatorOverrideReason ?? "")}
+                                      disabled={isReviewSubmitting}
+                                    >
+                                      {field.overridden ? "Edit correction" : "Correct value"}
+                                    </button>
+
+                                    {editingField?.documentId === activeStage.document?.document_id && editingField?.fieldKey === field.key ? (
+                                      <div className="field-override-editor">
+                                        <label>
+                                          Correct value
+                                          <input value={overrideValue} onChange={(event) => setOverrideValue(event.target.value)} />
+                                        </label>
+                                        <label>
+                                          Reason for correction
+                                          <textarea
+                                            value={overrideReason}
+                                            onChange={(event) => setOverrideReason(event.target.value)}
+                                            placeholder="Where and how this value was verified"
+                                            rows={2}
+                                          />
+                                        </label>
+                                        <div className="button-row">
+                                          <button
+                                            className="primary-button primary-button--inline"
+                                            type="button"
+                                            onClick={handleSaveFieldOverride}
+                                            disabled={isReviewSubmitting || !overrideValue.trim() || overrideReason.trim().length < 2}
+                                          >
+                                            Save correction
+                                          </button>
+                                          {field.overridden ? (
+                                            <button
+                                              className="ghost-button"
+                                              type="button"
+                                              onClick={handleRemoveFieldOverride}
+                                              disabled={isReviewSubmitting}
+                                            >
+                                              Restore machine value
+                                            </button>
+                                          ) : null}
+                                          <button className="ghost-button" type="button" onClick={cancelFieldEdit} disabled={isReviewSubmitting}>
+                                            Cancel
+                                          </button>
+                                        </div>
                                       </div>
                                     ) : null}
                                   </div>
@@ -2230,6 +2533,71 @@ export default function App() {
                     </div>
                   )}
                 </article>
+              </section>
+            ) : null}
+
+            {run ? (
+              <section className={`review-decision review-decision--${run.review_status}`}>
+                <div className="review-decision__copy">
+                  <span className="section-eyebrow">Operator review</span>
+                  <h2>
+                    {run.review_status === "confirmed"
+                      ? "Review confirmed"
+                      : run.review_status === "confirmed_with_exceptions"
+                        ? "Review confirmed with exceptions"
+                        : run.has_pending_changes
+                          ? "Corrections are ready for validation"
+                          : "Finish the human review"}
+                  </h2>
+                  <p>
+                    {run.review_decision
+                      ? `Confirmed by ${run.review_decision.confirmed_by_name} at ${formatTime(run.review_decision.confirmed_at)}.`
+                      : run.has_pending_changes
+                        ? "Machine extraction is preserved. Rerun the rules against the operator-corrected values before confirmation."
+                        : hasBlockingReviewIssues
+                          ? "Resolve blocking validation issues before confirming this shipment."
+                          : hasReviewExceptions
+                            ? "Skipped checks and warnings will be recorded as accepted exceptions."
+                            : "No blocking issues remain. Confirm the reviewed result when the source documents have been checked."}
+                  </p>
+                </div>
+
+                {run.has_pending_changes ? (
+                  <button
+                    className="primary-button primary-button--inline"
+                    type="button"
+                    onClick={handleRevalidate}
+                    disabled={isReviewSubmitting}
+                  >
+                    {isReviewSubmitting ? "Rerunning..." : "Rerun checks"}
+                  </button>
+                ) : run.review_decision ? (
+                  run.review_decision.comment ? <blockquote>{run.review_decision.comment}</blockquote> : null
+                ) : (
+                  <div className="review-decision__action">
+                    <label>
+                      Review comment (optional)
+                      <textarea
+                        value={reviewComment}
+                        onChange={(event) => setReviewComment(event.target.value)}
+                        rows={2}
+                        placeholder="Describe accepted source gaps or final review notes"
+                      />
+                    </label>
+                    <button
+                      className="primary-button primary-button--inline"
+                      type="button"
+                      onClick={handleConfirmReview}
+                      disabled={isReviewSubmitting || hasBlockingReviewIssues}
+                    >
+                      {isReviewSubmitting
+                        ? "Confirming..."
+                        : hasReviewExceptions
+                          ? "Confirm with exceptions"
+                          : "Confirm review"}
+                    </button>
+                  </div>
+                )}
               </section>
             ) : null}
 

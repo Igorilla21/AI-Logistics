@@ -261,6 +261,7 @@ class DocumentPackRecord(BaseModel):
 ValidationSeverity = Literal["error", "warning", "info"]
 ValidationStatus = Literal["passed", "failed", "skipped", "needs_review"]
 UserRole = Literal["admin", "operator"]
+ReviewDecisionStatus = Literal["confirmed", "confirmed_with_exceptions"]
 
 
 class ValidationResultRecord(BaseModel):
@@ -322,3 +323,32 @@ class AuthSessionRecord(BaseModel):
     created_at: datetime
     expires_at: datetime
     revoked_at: datetime | None = None
+
+
+class FieldOverrideRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    override_id: UUID
+    pack_id: UUID
+    document_id: UUID
+    field_key: str = Field(min_length=1, max_length=128)
+    original_value: Any = None
+    value: Any
+    reason: str = Field(min_length=2, max_length=1000)
+    updated_by_user_id: UUID
+    updated_by_name: str = Field(min_length=1, max_length=255)
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReviewDecisionRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision_id: UUID
+    pack_id: UUID
+    report_id: UUID
+    status: ReviewDecisionStatus
+    comment: str | None = Field(default=None, max_length=2000)
+    confirmed_by_user_id: UUID
+    confirmed_by_name: str = Field(min_length=1, max_length=255)
+    confirmed_at: datetime

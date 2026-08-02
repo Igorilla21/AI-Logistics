@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from dynno_customs_api.models.domain import UserRole
+from dynno_customs_api.models.domain import ReviewDecisionStatus, UserRole
 
 
 class UploadedDocument(BaseModel):
@@ -192,6 +192,10 @@ class ValidationRunResponse(BaseModel):
     grouped_results: ValidationResultGroups
     report: ValidationReportResponse
     documents: list[NormalizedDocumentResponse]
+    field_overrides: list["FieldOverrideResponse"] = Field(default_factory=list)
+    review_status: str = "pending_review"
+    has_pending_changes: bool = False
+    review_decision: "ReviewDecisionResponse | None" = None
 
 
 class ValidationRunSummaryResponse(BaseModel):
@@ -206,6 +210,8 @@ class ValidationRunSummaryResponse(BaseModel):
     summary: ValidationSummary
     document_count: int
     file_names: list[str]
+    review_status: str = "pending_review"
+    confirmed_at: datetime | None = None
 
 
 class ValidationRunListResponse(BaseModel):
@@ -257,3 +263,46 @@ class AuthBootstrapStatusResponse(BaseModel):
 
     has_users: bool
     registration_open: bool
+
+
+class FieldOverrideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: Any
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+class FieldOverrideResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    override_id: UUID
+    pack_id: UUID
+    document_id: UUID
+    field_key: str
+    original_value: Any = None
+    value: Any
+    reason: str
+    updated_by_user_id: UUID
+    updated_by_name: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReviewDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ReviewDecisionStatus
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class ReviewDecisionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision_id: UUID
+    pack_id: UUID
+    report_id: UUID
+    status: ReviewDecisionStatus
+    comment: str | None = None
+    confirmed_by_user_id: UUID
+    confirmed_by_name: str
+    confirmed_at: datetime

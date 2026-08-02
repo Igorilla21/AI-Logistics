@@ -48,7 +48,13 @@ $env:VITE_DYNNO_API_BASE = "/api"
 Push-Location $FrontendRoot
 try {
     & $NodeExe $TscCli "-b"
+    if ($LASTEXITCODE -ne 0) {
+        throw "TypeScript build failed with exit code $LASTEXITCODE."
+    }
     & $NodeExe $ViteCli "build"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Vite build failed with exit code $LASTEXITCODE."
+    }
 } finally {
     Pop-Location
 }
