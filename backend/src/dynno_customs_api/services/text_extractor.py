@@ -252,7 +252,11 @@ def extract_fields(
         )
         fields.currency = _first_string_field(text, "currency", [r"\b(CNY|USD|EUR)\b"], confidence=0.82)
         fields.total_amount = _decimal_field(text, r"\bCNY\s*([0-9][0-9\s.,]*)\s+For\b", "total_amount")
-        line_item = _invoice_line_item(text)
+        printed_total = _decimal_field(
+            text, r"\bTOTAL\s+AMOUNT\s+CIF\s+[A-Z-]+\s*:\s*([0-9][0-9.,]*)\s*(?:USD|CNY|EUR)\b", "total_amount"
+        )
+        fields.total_amount = fields.total_amount or printed_total
+        line_item = _invoice_line_item(source)
         if line_item is not None:
             line_items.append(line_item)
             if fields.total_amount is None and line_item.line_total is not None:
@@ -260,7 +264,7 @@ def extract_fields(
                     value=line_item.line_total.value,
                     raw_value=line_item.line_total.raw_value or str(line_item.line_total.value),
                     normalized_value=line_item.line_total.value,
-                    unit="CNY",
+                    unit=line_item.line_total.unit,
                     confidence=0.7,
                     page_no=1,
                     text_snippet="Derived from the only extracted invoice line total.",
@@ -273,16 +277,19 @@ def extract_fields(
                 "total_amount",
                 confidence=0.76,
             )
-        if fields.total_amount is None:
-            fields.total_amount = _decimal_field(
-                text,
-                r"\bTOTAL\s+AMOUNT\s+CIF\s+[A-Z-]+\s*:\s*([0-9][0-9.,]*)\s*(?:USD|CNY|EUR)\b",
-                "total_amount",
-                confidence=0.78,
-            )
 
     elif document_type == "packing_list":
-        manufacturer_name = _first_labeled_company_field(
+        manufacturer_name = None
+        manufacturer_cell = _right_hand_cell(source, {"MANUFACTURER", "THE MANUFACTURER"})
+        if manufacturer_cell:
+            company = _extract_company_name(_repair_ocr_text(manufacturer_cell.text), field_name="manufacturer_name")
+            if company:
+                manufacturer_name = StringFieldRecord(
+                    value=company, normalized_value=_normalize_string(company), raw_value=manufacturer_cell.text,
+                    page_no=manufacturer_cell.page_no, bounding_box=manufacturer_cell.bounding_box,
+                    text_snippet=f"Manufacturer: {manufacturer_cell.text}", confidence=manufacturer_cell.confidence if manufacturer_cell.confidence is not None else 0.84,
+                )
+        manufacturer_name = manufacturer_name or _first_labeled_company_field(
             source,
             "manufacturer_name",
             ["THE MANUFACTURER", "MANUFACTURER"],
@@ -384,6 +391,7 @@ def extract_fields(
             "package_type",
             [
                 r"\bPACKING\s+standard\s+\d+\s*kg\s+(BAGS)\b",
+                r"\bstandard\s+\d+\s*kg\s+(BAGS)\s+with\s+pallets\b",
                 r"\bPACKING\s*:?\s*(?:IN\s+NET\s+)?\d+\s*KGS?/([A-Z]+)\b",
                 r"\bPACKING\s*:?\s*(?:IN\s+NET\s+)?\d+\s*KG\s+([A-Z]+)\b",
                 r"\b\d+\s*(DRUMS|BAGS|PALLETS|CARTONS|BOXES)\b",
@@ -395,8 +403,13 @@ def extract_fields(
             fields.package_type = fields.package_type.model_copy(
                 update={"value": value, "normalized_value": _normalize_string(value)}
             )
+        # Only a stated per-unit tare is evidence. Do not solve for it from
+        # gross minus net, or supply an assumed supplier/packaging default.
         fields.empty_package_weight_kg = _decimal_field(
-            text, r"\bEmpty bag net weight:\s*([0-9][0-9\s.,]*)\s*kg/bag", "empty_package_weight_kg"
+            text, r"\bEmpty (?:bag|drum|package) (?:net )?weight:\s*(\d+(?:[.,]\d+)?)\s*kg\s*/\s*(?:bag|drum|package)\b", "empty_package_weight_kg"
+        )
+        fields.pallet_weight_kg = _decimal_field(
+            text, r"\bEmpty pallet (?:net )?weight:\s*(\d+(?:[.,]\d+)?)\s*kg\s*/\s*pallet\b", "pallet_weight_kg"
         )
         fields.has_pallets = _pallet_presence_field(text)
         fields.pallet_quantity = _integer_field(text, r"\b(\d+)\s*PALLETS\b", "pallet_quantity", confidence=0.82)
@@ -444,7 +457,7 @@ def extract_fields(
                 text_snippet=fields.packages_quantity.text_snippet,
                 derived=True,
             )
-        gross_weight_field, net_weight_field = _weight_pair_fields(text)
+        gross_weight_field, net_weight_field = _weight_pair_fields(source)
         fields.gross_weight_kg = gross_weight_field
         fields.net_weight_kg = net_weight_field
         if fields.gross_weight_kg and fields.net_weight_kg:
@@ -459,79 +472,6 @@ def extract_fields(
                 text_snippet="Derived as gross_weight_kg - net_weight_kg.",
                 derived=True,
             )
-            if (
-                fields.empty_package_weight_kg is None
-                and fields.package_type is not None
-                and fields.package_type.value == "DRUM"
-                and fields.has_pallets is not None
-                and fields.has_pallets.value
-                and fields.packages_quantity is not None
-                and fields.packages_quantity.value
-                and fields.pallet_quantity is not None
-                and fields.pallet_quantity.value
-            ):
-                default_drum_weight_kg = 21.0
-                pallet_weight = (
-                    package_weight - (default_drum_weight_kg * float(fields.packages_quantity.value))
-                ) / float(fields.pallet_quantity.value)
-                if pallet_weight > 0:
-                    fields.empty_package_weight_kg = DecimalFieldRecord(
-                        value=default_drum_weight_kg,
-                        raw_value=str(default_drum_weight_kg),
-                        normalized_value=default_drum_weight_kg,
-                        unit="kg",
-                        confidence=0.58,
-                        page_no=1,
-                        text_snippet="Derived from default empty drum weight for DRUM packaging with pallets.",
-                        derived=True,
-                    )
-                    fields.pallet_weight_kg = DecimalFieldRecord(
-                        value=round(pallet_weight, 4),
-                        raw_value=str(round(pallet_weight, 4)),
-                        normalized_value=round(pallet_weight, 4),
-                        unit="kg",
-                        confidence=0.58,
-                        page_no=1,
-                        text_snippet="Derived as remaining gross-minus-net packaging weight after default drum tare.",
-                        derived=True,
-                    )
-            if (
-                fields.empty_package_weight_kg is None
-                and fields.has_pallets is not None
-                and fields.has_pallets.value
-                and fields.pallet_quantity is not None
-                and fields.pallet_quantity.value
-                and fields.package_type is not None
-                and fields.package_type.value == "BAG"
-            ):
-                pallet_weight = package_weight / float(fields.pallet_quantity.value)
-                fields.pallet_weight_kg = DecimalFieldRecord(
-                    value=round(pallet_weight, 4),
-                    raw_value=str(round(pallet_weight, 4)),
-                    normalized_value=round(pallet_weight, 4),
-                    unit="kg",
-                    confidence=0.58,
-                    page_no=1,
-                    text_snippet="Derived as gross-minus-net packaging weight divided by pallet quantity; empty bag tare is not separately stated.",
-                    derived=True,
-                )
-            if (
-                fields.empty_package_weight_kg is None
-                and not (fields.has_pallets is not None and fields.has_pallets.value)
-                and fields.packages_quantity
-                and fields.packages_quantity.value
-            ):
-                empty_package_weight = package_weight / float(fields.packages_quantity.value)
-                fields.empty_package_weight_kg = DecimalFieldRecord(
-                    value=round(empty_package_weight, 4),
-                    raw_value=str(round(empty_package_weight, 4)),
-                    normalized_value=round(empty_package_weight, 4),
-                    unit="kg",
-                    confidence=0.72,
-                    page_no=1,
-                    text_snippet="Derived as package_weight_kg / packages_quantity.",
-                    derived=True,
-                )
         line_item = _packing_line_item(text, fields)
         if line_item is not None:
             line_items.append(line_item)
@@ -583,15 +523,20 @@ def extract_fields(
                 r"\b(\d+)\s*BAGS\b",
                 r"\bBag\s+(\d+)\b",
                 r"\b(\d+)\s*PALLETS\b",
+                r"\b(\d+)\s*DRUM\(S\)",
                 r"\b(\d+)\s*DRUMS\b",
             ],
             confidence=0.8,
         )
+        # A labelled net weight in the cargo description is not a gross weight.
+        gross_text = re.sub(r"\bNETT?\s+WEIGHT\s*:\s*[\d., ]+\s*KGS?\b", " NET ", text, flags=re.I)
         fields.gross_weight_kg = _first_decimal_field(
-            text,
+            gross_text,
             "gross_weight_kg",
             [
+                r"\bGross weight, KGS:\s*(\d+(?:\.\d+)?)\b",
                 r"\bGROSS WEIGHT(?:,\s*KGS| KGS)?\s*(\d[\d\s.,]*)\b",
+                r"\b(?:BAGS|PALLETS|DRUMS|BOXES)\s+([\d.,]+)\s*KGS?\s+[| ]*\d+(?:[.,]\d+)?\s*CBM\b",
                 r"\b\d+\s*BAGS\s+(\d[\d\s.,]*)\s*KGS\b",
                 r"\b\d+\s*BAGS/(\d[\d\s.,]*)\s*KGS\b",
                 r"\bTOTAL\s+\d+\s+(\d{4,}(?:[.,]\d+)?)\s+\d+(?:[.,]\d+)?\b",
@@ -1239,9 +1184,44 @@ def _pallet_presence_field(text: str) -> BooleanFieldRecord:
     )
 
 
-def _weight_pair_fields(text: str) -> tuple[DecimalFieldRecord | None, DecimalFieldRecord | None]:
+def _right_hand_cell(source: OcrTextSource, labels: set[str]) -> OcrTextLineRecord | None:
+    """Nearest cell to the right of an isolated label on the same printed row."""
+    for label in source.lines:
+        box = label.bounding_box
+        if not box or label.text.upper().strip(" .:") not in labels:
+            continue
+        neighbours = []
+        for line in source.lines:
+            other = line.bounding_box
+            if line.page_no != label.page_no or not other or other.x < box.x + box.width:
+                continue
+            overlap = min(box.y + box.height, other.y + other.height) - max(box.y, other.y)
+            if overlap > 0.5 * min(box.height, other.height):
+                neighbours.append(line)
+        if neighbours:
+            return min(neighbours, key=lambda line: line.bounding_box.x)
+    return None
+
+
+def _weight_pair_fields(source: OcrTextSource) -> tuple[DecimalFieldRecord | None, DecimalFieldRecord | None]:
+    text = source.text
+    number = r"(?:\d{1,3}(?:[ ,]\d{3})+|\d+)(?:[.,]\d+)?"
+
+    def labelled_weight(labels: set[str], field: str) -> DecimalFieldRecord | None:
+        cell = _right_hand_cell(source, labels)
+        if not cell:
+            return None
+        match = re.fullmatch(rf"\s*({number})\s*KGS?\.?\s*", cell.text, re.I)
+        value = _decimal_from_match(match, 1, field) if match else None
+        return value.model_copy(update={"page_no": cell.page_no, "bounding_box": cell.bounding_box,
+                                        "text_snippet": f"{field}: {cell.text}"}) if value else None
+
+    gross = labelled_weight({"GROSS WEIGHT"}, "gross_weight_kg")
+    net = labelled_weight({"NET WEIGHT", "NETT WEIGHT"}, "net_weight_kg")
+    if gross or net:
+        return gross, net
     net_gross_match = re.search(
-        r"\bNETT?\s+WEIGHT\s+GROSS\s+WEIGHT\s+(\d[\d\s.,]*)\s*KGS\s+(\d[\d\s.,]*)\s*KGS\b",
+        rf"\bNETT?\s+WEIGHT\s+GROSS\s+WEIGHT\s+({number})\s*KGS\s+({number})\s*KGS\b",
         text,
         re.IGNORECASE,
     )
@@ -1251,9 +1231,12 @@ def _weight_pair_fields(text: str) -> tuple[DecimalFieldRecord | None, DecimalFi
             _decimal_from_match(net_gross_match, 1, "net_weight_kg"),
         )
 
+    if re.search(r"\bNETT?\s+WEIGHT\s+GROSS\s+WEIGHT\b", text, re.I):
+        # Column headers without attached values cannot justify a gross-first fallback.
+        return None, None
     patterns = [
-        r"\b(\d[\d\s.,]*)\s*KGS\s*[|/]\s*(\d[\d\s.,]*)\s*KGS\b",
-        r"\b(\d[\d\s.,]*)\s*KGS\s+(\d[\d\s.,]*)\s*KGS\b",
+        rf"(?<![\d.,])({number})\s*KGS\s*[|/]\s*({number})\s*KGS\b",
+        rf"(?<![\d.,])({number})\s*KGS\s+({number})\s*KGS\b",
         r"\bPACKING\s*:.*?\b(\d{4,}(?:[.,]\d+)?)\s+(\d{4,}(?:[.,]\d+)?)\s+\d+\b",
     ]
     for pattern in patterns:
@@ -1268,6 +1251,14 @@ def _weight_pair_fields(text: str) -> tuple[DecimalFieldRecord | None, DecimalFi
 
 
 def _bill_of_lading_party_field(multiline_text: str, party: str) -> StringFieldRecord | None:
+    # Tesseract sometimes includes a box edge or a bullet before the heading.
+    # Only use a complete company on the very next line, not arbitrary nearby text.
+    for match in re.finditer(rf"(?im)^(?:\S[ \t]+)?{party}[ :]*\n([^\n]+)$", multiline_text):
+        company = _extract_company_name(match.group(1), field_name=f"{party}_name")
+        if company and len(company.split()) >= 3 and not re.search(r"BOOKING|LADING", company, re.I):
+            return StringFieldRecord(value=company, raw_value=match.group(1),
+                                     normalized_value=_normalize_string(company), page_no=1,
+                                     text_snippet=match.group(0), confidence=0.8)
     inline_patterns = {
         "shipper": [
             r"\bShipper\s+(.+?)(?=\s+BILL OF LADING NUMBER|\s+Consignee\b|$)",
@@ -1305,7 +1296,7 @@ def _bill_of_lading_party_field(multiline_text: str, party: str) -> StringFieldR
 
     candidates: list[StringFieldRecord] = []
     for index, line in enumerate(lines):
-        normalized_line = line.casefold().strip(" :")
+        normalized_line = re.sub(r"^.\s+(?=shipper\b|consignee\b)", "", line.casefold().strip(" :"))
         if not any(normalized_line.startswith(label) for label in party_labels):
             continue
         next_lines = lines[index + 1 : index + 5]
@@ -1466,7 +1457,8 @@ def _bill_of_lading_number_field(multiline_text: str, text: str) -> StringFieldR
     return field
 
 
-def _invoice_line_item(text: str) -> LineItemRecord | None:
+def _invoice_line_item(source: OcrTextSource) -> LineItemRecord | None:
+    text = source.text
     denkim_match = re.search(
         r"\b(Polyanionic\s+Cellulose\s+LV)\b.*?\b([0-9][0-9.,]*)\s*KGS\b.*?"
         r"\b([0-9][0-9.,]*)\s*USD\s+([0-9][0-9.,]*)\s*USD\s+TOTAL\s+AMOUNT\b",
@@ -1481,12 +1473,22 @@ def _invoice_line_item(text: str) -> LineItemRecord | None:
             text,
             re.IGNORECASE,
         )
+    price_group, total_group = 4, 3
+    # Two amounts on one OCR line retain the printed left-to-right column order.
+    if re.search(r"Price\s+USD/Mt\s+TOTAL\s+AMOUNT\b", text, re.I):
+        ordered_row = re.search(
+            r"(?im)^([\d.,]+)\s*KGS[ \t]*\n(Polyanionic Cellulose LV)[ \t]*\n"
+            r"([\d.,]+)[ \t]*USD[ \t]+([\d.,]+)[ \t]*USD[ \t]*$",
+            source.multiline_text,
+        )
+        if ordered_row:
+            denkim_match, price_group, total_group = ordered_row, 3, 4
     if denkim_match:
         product_group = 1 if denkim_match.group(1).lower().startswith("polyanionic") else 2
         quantity_group = 2 if product_group == 1 else 1
         quantity_kg = _parse_decimal(denkim_match.group(quantity_group))
-        line_total = _parse_decimal(denkim_match.group(3))
-        unit_price_per_metric_ton = _parse_decimal(denkim_match.group(4))
+        line_total = _parse_decimal(denkim_match.group(total_group))
+        unit_price_per_metric_ton = _parse_decimal(denkim_match.group(price_group))
         if quantity_kg is None or line_total is None or unit_price_per_metric_ton is None:
             return None
 
@@ -1510,7 +1512,7 @@ def _invoice_line_item(text: str) -> LineItemRecord | None:
             quantity_unit=_line_string("MT", denkim_match, "line_items[1].quantity_unit"),
             unit_price=DecimalFieldRecord(
                 value=unit_price_per_metric_ton,
-                raw_value=f"{denkim_match.group(4)} USD/MT",
+                raw_value=f"{denkim_match.group(price_group)} USD/MT",
                 normalized_value=unit_price_per_metric_ton,
                 unit="USD/MT",
                 confidence=0.78,
@@ -1519,7 +1521,7 @@ def _invoice_line_item(text: str) -> LineItemRecord | None:
             ),
             line_total=DecimalFieldRecord(
                 value=line_total,
-                raw_value=f"{denkim_match.group(3)} USD",
+                raw_value=f"{denkim_match.group(total_group)} USD",
                 normalized_value=line_total,
                 unit="USD",
                 confidence=0.78,

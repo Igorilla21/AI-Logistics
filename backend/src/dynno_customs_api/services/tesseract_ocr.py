@@ -2,15 +2,16 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import fitz
+import pypdfium2 as pdfium
 import pytesseract
 from PIL import Image, UnidentifiedImageError
+from pypdf import PdfReader
 
 from dynno_customs_api.config import settings
+from dynno_customs_api.services.bl_grid import retry_manifest_cells
 from dynno_customs_api.models.domain import (
     BoundingBoxRecord,
     DocumentFileRecord,
@@ -136,12 +137,20 @@ def _iter_page_images(*, source_path: Path, content_type: str) -> Iterator[tuple
 
 def _iter_pdf_page_images(source_path: Path) -> Iterator[tuple[int, Image.Image]]:
     zoom = settings.ocr_pdf_dpi / 72
-    matrix = fitz.Matrix(zoom, zoom)
-    with fitz.open(source_path) as pdf_document:
-        for page_index, page in enumerate(pdf_document, start=1):
-            pixmap = page.get_pixmap(matrix=matrix, alpha=False)
-            image = Image.open(BytesIO(pixmap.tobytes("png"))).convert("RGB")
-            yield page_index, image
+    pdf_document = pdfium.PdfDocument(source_path)
+    try:
+        for page_index in range(len(pdf_document)):
+            page = pdf_document[page_index]
+            try:
+                bitmap = page.render(scale=zoom)
+                try:
+                    yield page_index + 1, bitmap.to_pil().convert("RGB")
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
+    finally:
+        pdf_document.close()
 
 
 def _extract_embedded_pdf_text(source_path: Path, content_type: str) -> str:
@@ -150,27 +159,31 @@ def _extract_embedded_pdf_text(source_path: Path, content_type: str) -> str:
         return ""
 
     lines: list[str] = []
-    with fitz.open(source_path) as pdf_document:
-        for page in pdf_document:
-            text = page.get_text()
-            if not text:
-                continue
-            normalized = _normalize_pdf_text(text)
-            if normalized:
-                lines.append(normalized)
+    pdf_document = PdfReader(source_path)
+    for page in pdf_document.pages:
+        text = page.extract_text()
+        if not text:
+            continue
+        normalized = _normalize_pdf_text(text)
+        if normalized:
+            lines.append(normalized)
     return "\n\n".join(lines)
 
 
 def _ocr_image(*, page_no: int, image: Image.Image) -> OcrPageResultRecord:
     original = _ocr_image_once(page_no=page_no, image=image, rotation_degrees=0)
     if not _needs_orientation_retry(original):
+        retry_manifest_cells(image, original)
         return original
 
     candidates = [original]
     for rotation_degrees in OCR_ORIENTATION_RETRY_DEGREES:
         rotated_image = image.rotate(rotation_degrees, expand=True)
         candidates.append(_ocr_image_once(page_no=page_no, image=rotated_image, rotation_degrees=rotation_degrees))
-    return max(candidates, key=_ocr_quality_key)
+    best = max(candidates, key=_ocr_quality_key)
+    angle = best.provider_metadata["rotation_degrees"]
+    retry_manifest_cells(image.rotate(angle, expand=True) if angle else image, best)
+    return best
 
 
 def _ocr_image_once(*, page_no: int, image: Image.Image, rotation_degrees: int) -> OcrPageResultRecord:

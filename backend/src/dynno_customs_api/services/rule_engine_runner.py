@@ -182,12 +182,14 @@ def _result(
     expected_values: dict[str, Any] | None = None,
     evidence: Sequence[EvidenceRecord | None] | None = None,
     confidence: float | None = None,
+    reason_kind: str | None = None,
 ) -> ValidationResultRecord:
     return ValidationResultRecord(
         rule_code=rule_code,
         severity=severity,
         status=status,
         message=message,
+        reason_kind=reason_kind,
         documents=_unique(documents),
         fields=_unique(fields),
         observed_values=observed_values or {},
@@ -216,6 +218,10 @@ def _field_values(document: NormalizedDocumentRecord, field_name: str) -> list[F
     field_records = raw_field if isinstance(raw_field, list) else [raw_field]
     values: list[FieldValue] = []
     for index, field_record in enumerate(field_records, start=1):
+        # A computed tare (including one persisted by an older extractor) is
+        # not independent evidence for a presence check or the gross formula.
+        if field_name in {"empty_package_weight_kg", "pallet_weight_kg"} and field_record.derived:
+            continue
         value = getattr(field_record, "normalized_value", None)
         if value is None:
             value = getattr(field_record, "value", None)
@@ -476,6 +482,7 @@ def _presence_rule(
         severity=severity,
         status=status,
         message=pass_message if status == "passed" else fail_message,
+        reason_kind="missing_data" if not values else None,
         documents=[document_type],
         fields=[field_name],
         observed_values=observed_values,
@@ -1106,7 +1113,7 @@ def _rule_r014(context: RuleContext) -> ValidationResultRecord:
             rule_code="R014",
             severity="error",
             status="skipped",
-            message="Packing list does not state empty package tare separately; palletized gross/net reconciliation uses pallet weight instead.",
+            message="Packing list does not state empty package tare separately; a pallet weight does not establish package tare.",
             documents=["packing_list"],
             fields=["empty_package_weight_kg", "has_pallets", "pallet_weight_kg", "pallet_quantity"],
             observed_values={**_observed(supporting_values), "packing_list.empty_package_weight_kg": None},
@@ -1120,6 +1127,7 @@ def _rule_r014(context: RuleContext) -> ValidationResultRecord:
         severity="error",
         status="failed",
         message="Packing list empty package weight is missing.",
+        reason_kind="missing_data",
         documents=["packing_list"],
         fields=["empty_package_weight_kg"],
         observed_values={"packing_list.empty_package_weight_kg": None},
@@ -1187,6 +1195,7 @@ def _rule_r015(context: RuleContext) -> ValidationResultRecord:
             severity="warning",
             status="failed",
             message="Packing list indicates pallets are present, but pallet weight or quantity is missing.",
+            reason_kind="missing_data",
             documents=["packing_list"],
             fields=["has_pallets", "pallet_weight_kg", "pallet_quantity"],
             observed_values=observed_values,
@@ -1284,41 +1293,6 @@ def _rule_r016(context: RuleContext) -> ValidationResultRecord:
     )
 
     if any(value is None for value in base_fields.values()):
-        if (
-            base_fields["empty_package_weight_kg"] is None
-            and base_fields["gross_weight_kg"] is not None
-            and base_fields["net_weight_kg"] is not None
-            and has_pallets_value is not None
-            and bool(has_pallets_value.value)
-            and all(value is not None for value in optional_pallet_fields.values())
-        ):
-            expected = float(base_fields["net_weight_kg"].value) + (
-                float(optional_pallet_fields["pallet_weight_kg"].value)
-                * float(optional_pallet_fields["pallet_quantity"].value)
-            )
-            actual = float(base_fields["gross_weight_kg"].value)
-            status: ValidationStatus = "passed" if abs(actual - expected) <= context.tolerance else "failed"
-            return _result(
-                context,
-                rule_code="R016",
-                severity="error",
-                status=status,
-                message="Packing palletized gross weight formula is valid without separately stated empty package tare."
-                if status == "passed"
-                else "Packing palletized gross weight formula is invalid.",
-                documents=["packing_list"],
-                fields=[
-                    "gross_weight_kg",
-                    "net_weight_kg",
-                    "has_pallets",
-                    "pallet_weight_kg",
-                    "pallet_quantity",
-                ],
-                observed_values=observed_values,
-                expected_values={"packing_list.gross_weight_kg": expected, "tolerance": context.tolerance},
-                evidence=evidence,
-                confidence=confidence,
-            )
         return _result(
             context,
             rule_code="R016",
@@ -1452,6 +1426,7 @@ def _rule_r018(context: RuleContext) -> ValidationResultRecord:
         message="Prepayment terms have payment confirmation or do not require it."
         if status == "passed"
         else "Prepayment terms require payment confirmation, but no payment confirmation document was found.",
+        reason_kind="missing_data" if status == "failed" else None,
         documents=["addendum", "payment_confirmation"],
         fields=["payment_terms", "document_presence"],
         observed_values=observed_values,
@@ -1520,6 +1495,7 @@ def _rule_r021(context: RuleContext) -> ValidationResultRecord:
             severity="warning",
             status="failed",
             message="COA expiry date is missing, but manufacture date is present.",
+            reason_kind="missing_data",
             documents=["coa"],
             fields=["expiry_date", "manufacture_date"],
             observed_values=_observed(manufacture_date),
@@ -1564,6 +1540,7 @@ def _rule_r022(context: RuleContext) -> ValidationResultRecord:
             severity="error",
             status="failed",
             message="BL date is missing while COA manufacture date is present; the Bill of Lading may be draft or incomplete.",
+            reason_kind="missing_data",
             documents=["coa", bl.document_type],
             fields=["manufacture_date", "bl_date"],
             observed_values=_observed(values),
@@ -1752,6 +1729,7 @@ def _rule_r026(context: RuleContext) -> ValidationResultRecord:
             severity="error",
             status="failed",
             message="BL and packing list are present, but a required container number is missing from one or both documents.",
+            reason_kind="missing_data",
             documents=[bl.document_type, "packing_list"],
             fields=["container_no"],
             observed_values=_observed(values) if values else {

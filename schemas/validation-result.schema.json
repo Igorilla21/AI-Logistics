@@ -19,6 +19,11 @@
       "type": "string",
       "minLength": 1
     },
+    "reason_kind": {
+      "type": ["string", "null"],
+      "enum": ["missing_data", null],
+      "description": "Presentation reason only; does not change rule status or severity."
+    },
     "documents": {
       "type": "array",
       "items": {

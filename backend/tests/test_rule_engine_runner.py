@@ -291,7 +291,7 @@ def test_rule_r016_requires_pallet_fields_when_has_pallets_is_true() -> None:
     assert _result_by_code(report, "R016").status == "skipped"
 
 
-def test_rules_r014_r016_accept_palletized_pack_without_separate_empty_bag_tare() -> None:
+def test_rules_r014_r016_do_not_confirm_missing_bag_tare_from_pallet_weight() -> None:
     report = run_rule_engine(
         _pack(
             [
@@ -316,8 +316,23 @@ def test_rules_r014_r016_accept_palletized_pack_without_separate_empty_bag_tare(
 
     assert r014.status == "skipped"
     assert "does not state empty package tare separately" in r014.message
-    assert r016.status == "passed"
-    assert r016.expected_values["packing_list.gross_weight_kg"] == 18600.0
+    assert r016.status == "skipped"
+
+
+def test_previous_derived_tares_are_not_document_evidence_on_revalidation() -> None:
+    fields = NormalizedDocumentFieldsRecord(
+        gross_weight_kg=_decimal(25126), net_weight_kg=_decimal(21760), items_quantity=_integer(136),
+        has_pallets=_boolean(True), pallet_quantity=_integer(34),
+        empty_package_weight_kg=_decimal(21), pallet_weight_kg=_decimal(15),
+    )
+    pack = _pack([_document("packing_list", fields)])
+    def statuses():
+        report = run_rule_engine(pack)
+        return [_result_by_code(report, code).status for code in ("R014", "R015", "R016")]
+    assert statuses() == ["passed", "passed", "passed"]
+    fields.empty_package_weight_kg.derived = True
+    fields.pallet_weight_kg.derived = True
+    assert statuses() == ["failed", "failed", "skipped"]
 
 
 def test_rule_r016_warns_when_non_pallet_packaging_has_large_gross_minus_net_delta() -> None:

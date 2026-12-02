@@ -271,6 +271,7 @@ class ValidationResultRecord(BaseModel):
     severity: ValidationSeverity
     status: ValidationStatus
     message: str = Field(min_length=1)
+    reason_kind: Literal["missing_data"] | None = None
     documents: list[str] = Field(min_length=1)
     fields: list[str] = Field(min_length=1)
     observed_values: dict[str, Any] = Field(default_factory=dict)

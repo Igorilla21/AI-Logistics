@@ -666,10 +666,63 @@ def test_extract_denkim_packing_list_thousands_and_container_layout() -> None:
     assert fields.package_weight_kg.value == 600.0
     assert fields.container_no.value == "PONU0077754"
     assert fields.pallet_quantity.value == 20
-    assert fields.pallet_weight_kg.value == 30.0
+    # Gross minus net includes both bags and pallets; pallet tare is not stated.
+    assert fields.pallet_weight_kg is None
     assert fields.empty_package_weight_kg is None
     assert len(line_items) == 1
     assert line_items[0].product_name_normalized.value == "polyanionic cellulose lv"
+
+
+def test_packing_weight_and_company_follow_printed_rows_not_ocr_order() -> None:
+    def cell(text, x, y):
+        return OcrTextLineRecord(page_no=1, text=text, bounding_box=dict(x=x, y=y, width=60, height=10))
+
+    lines = [
+        cell("Consignee", 0, 0), cell("BUYER LTD", 120, 0),
+        cell("Manufacturer", 0, 20), cell("NETT WEIGHT", 0, 40), cell("GROSS WEIGHT", 0, 60),
+        cell("OTHER CHEMICALS LTD", 120, 20), cell("39.12.31.0000", 120, 32),
+        cell("18,600 KGS", 120, 41), cell("18,000 KGS", 120, 61),
+    ]
+    ocr = OcrDocumentResultRecord(
+        document_id=uuid4(), source_file_name="test.pdf", source_file_path="test.pdf", provider="tesseract",
+        languages="eng", status="completed", created_at=datetime.now(UTC),
+        pages=[OcrPageResultRecord(page_no=1, text="", lines=lines)],
+    )
+    fields, _ = extract_fields("packing_list", None, ocr_result=ocr)
+    assert fields.manufacturer_name.value == "OTHER CHEMICALS LTD"
+    # Do not silently sort an invalid net/gross pair to make validation pass.
+    assert fields.net_weight_kg.value == 18600
+    assert fields.gross_weight_kg.value == 18000
+    assert fields.gross_weight_kg.bounding_box.y == 61
+
+
+def test_invoice_price_then_total_keeps_independent_printed_total() -> None:
+    fields, items = extract_fields("invoice", (
+        "Price USD/Mt TOTAL AMOUNT\n18,000.00 KGS\nPolyanionic Cellulose LV\n"
+        "1,230.00 USD 22,140.00 USD\nTOTAL AMOUNT CIF PORT : 22,000.00 USD"
+    ))
+    assert (items[0].quantity.value, items[0].unit_price.value, items[0].line_total.value) == (18, 1230, 22140)
+    assert fields.total_amount.value == 22000 and not fields.total_amount.derived
+
+
+def test_bl_gross_is_not_the_labelled_net_weight() -> None:
+    net = "QUANTITY NETT WEIGHT:18,000 KGS TOTAL"
+    assert extract_fields("mbl", net)[0].gross_weight_kg is None
+    fields, _ = extract_fields("mbl", net + " 20 PALLETS 18600.000 KGS 30.0000 CBM")
+    assert fields.gross_weight_kg.value == 18600
+
+
+def test_detached_packing_columns_do_not_turn_tariff_into_weight_or_pallets_into_bags() -> None:
+    fields, _ = extract_fields("packing_list", "NETT WEIGHT GROSS WEIGHT PACKING 39.12.31.0000 "
+                              "18,000 KGS 18,600 KGS standard 25 kg bags with pallets 20 Pallets")
+    assert fields.gross_weight_kg is None and fields.net_weight_kg is None
+    assert fields.package_type.value == "BAG" and fields.pallet_quantity.value == 20
+
+
+def test_shipper_with_ocr_box_edge_beats_truncated_embedded_name() -> None:
+    fields, _ = extract_fields("mbl", "И Shipper\nEXAMPLE KIMYA SAN VE TIC A.S\nConsignee\nBUYER LTD\n"
+                               "Shipper\nVE TIC A.S")
+    assert fields.shipper_name.value == "EXAMPLE KIMYA SAN VE TIC A.S"
 
 
 def test_extract_bill_of_lading_gross_weight_from_pdf_text_layer_table() -> None:
@@ -737,7 +790,7 @@ def test_extract_aierfuke_packing_list_fields_from_ocr_text() -> None:
     assert fields.gross_weight_kg.value == 22088.0
     assert fields.net_weight_kg.value == 22000.0
     assert fields.package_weight_kg.value == 88.0
-    assert round(fields.empty_package_weight_kg.value, 2) == 0.10
+    assert fields.empty_package_weight_kg is None
     assert len(line_items) == 1
     assert line_items[0].quantity.value == 22000.0
 
@@ -822,11 +875,17 @@ def test_extract_paini_packing_list_fields_from_drums_layout() -> None:
     assert fields.gross_weight_kg.value == 25126.0
     assert fields.net_weight_kg.value == 21760.0
     assert fields.package_weight_kg.value == 3366.0
-    assert fields.empty_package_weight_kg.value == 21.0
-    assert fields.pallet_weight_kg.value == 15.0
+    assert fields.empty_package_weight_kg is None
+    assert fields.pallet_weight_kg is None
     assert len(line_items) == 1
     assert line_items[0].product_name_raw.value == "Tallow Amine Distilled PNA-TAD"
     assert line_items[0].quantity.value == 21760.0
+
+
+def test_extract_explicit_unit_tares_with_source_evidence() -> None:
+    fields, _ = extract_fields("packing_list", "Empty drum weight: 21 kg/drum. Empty pallet weight: 15 kg/pallet.")
+    assert fields.empty_package_weight_kg.value == 21 and not fields.empty_package_weight_kg.derived
+    assert fields.pallet_weight_kg.value == 15 and not fields.pallet_weight_kg.derived
 
 
 def test_extract_paini_coa_batch_and_analysis_date() -> None:

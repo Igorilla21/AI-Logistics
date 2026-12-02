@@ -1,7 +1,6 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-import fitz
 from PIL import Image
 
 from dynno_customs_api.config import ROOT_DIR, settings
@@ -26,6 +25,40 @@ def _document(stored_path: str, content_type: str = "image/png") -> DocumentFile
         uploaded_at=datetime.now(UTC),
         sha256="a" * 64,
     )
+
+
+def _write_text_pdf(path, text: str) -> None:
+    escaped_text = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({escaped_text}) Tj ET".encode("ascii")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for object_number, object_body in enumerate(objects, start=1):
+        offsets.append(len(pdf))
+        pdf.extend(f"{object_number} 0 obj\n".encode("ascii"))
+        pdf.extend(object_body)
+        pdf.extend(b"\nendobj\n")
+
+    xref_offset = len(pdf)
+    pdf.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    pdf.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        pdf.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    pdf.extend(
+        (
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{xref_offset}\n%%EOF\n"
+        ).encode("ascii")
+    )
+    path.write_bytes(pdf)
 
 
 def fake_image_to_data(image, lang, output_type):
@@ -135,11 +168,7 @@ def test_resolve_document_path_uses_configured_uploads_root_for_desktop_mode(mon
 
 def test_run_tesseract_ocr_appends_embedded_pdf_text(monkeypatch) -> None:
     pdf_path = _test_dir() / "ocr-embedded.pdf"
-    document = fitz.open()
-    page = document.new_page()
-    page.insert_text((72, 72), "GROSS WEIGHT KGS 22088")
-    document.save(pdf_path)
-    document.close()
+    _write_text_pdf(pdf_path, "GROSS WEIGHT KGS 22088")
 
     monkeypatch.setattr(tesseract_ocr.pytesseract, "image_to_data", fake_image_to_data)
 
