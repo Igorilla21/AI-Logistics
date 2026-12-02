@@ -1,6 +1,6 @@
 # Dynno Customs
 
-Internal web application for customs document validation and landed-cost workflows.
+Offline-first application foundation for customs document validation workflows.
 
 ## Repository Layout
 
@@ -11,10 +11,11 @@ Internal web application for customs document validation and landed-cost workflo
 
 ## Architecture Direction
 
-- Web interface for operators and reviewers
-- Backend API for upload, extraction orchestration, validation, and reporting
-- Background workers for OCR and rule execution
-- Self-hosted deployment model for sensitive document handling
+- Desktop/offline-first client pilot for sensitive document handling
+- React interface for operators and reviewers
+- FastAPI backend for upload, OCR orchestration, validation, and reporting
+- Local OCR by default for the pilot workflow
+- Self-hosted web stack retained as an internal/workstation deployment bridge
 
 ## Local Development
 
@@ -38,6 +39,30 @@ When Node.js is available:
 1. `cd frontend`
 2. `npm install`
 3. `npm run dev`
+
+## Pilot Deployment
+
+The first reproducible pilot deployment is Docker-based:
+
+```powershell
+docker compose -f docker-compose.pilot.yml up --build -d
+```
+
+See `docs/pilot-deployment.md` for the workstation web bridge, required environment variables, and persistent volumes.
+See `docs/security-dependency-pass.md` and `docs/desktop-offline-architecture.md` for the current August pilot security direction.
+
+## Desktop Launcher
+
+The first desktop-style local launcher runs the existing React/FastAPI workflow on `127.0.0.1` and stores runtime data under `%APPDATA%\DynnoCustoms\desktop`:
+
+```powershell
+.\scripts\build-desktop-frontend.ps1
+.\scripts\build-backend-exe.ps1 -Clean
+.\scripts\start-desktop.ps1
+```
+
+See `docs/desktop-launcher.md` for requirements, stop commands, ports, and data layout.
+See `docs/backend-executable.md` for backend sidecar packaging.
 
 ## Current Status
 
