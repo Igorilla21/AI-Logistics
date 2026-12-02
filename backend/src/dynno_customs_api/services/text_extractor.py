@@ -188,7 +188,10 @@ def extract_fields(
             ],
         )
         fields.contract_no = _normalize_contract_field(
-            _last_labeled_string_field(
+            _string_field(
+                text, r"\bCONTRACT\s+NO[.: ]*([A-Z0-9][A-Z0-9 /-]{0,60}?)\s+dated\s*"
+                      r"\d{1,2}[./-]\d{1,2}[./-]\d{4}\b", "contract_no"
+            ) or _last_labeled_string_field(
                 source,
                 "contract_no",
                 ["S/C NO.", "S/C NO", "CONTRACT NO.", "CONTRACT NO"],
@@ -589,6 +592,9 @@ def extract_fields(
             text,
             "incoterms",
             [
+                # Mixed-script OCR of "buys on": Latin/Cyrillic o and n/п.
+                # Keep the place in evidence; R006 compares the trade term.
+                r"\bbuys\s+[oо][nп]\s+(FOB|FOR|FCA|EXW|DAP|CPT|CIF|CFR|DDP),\s*[A-Z][A-Z -]*?(?=,)",
                 r"\bon\s+(FOB|FOR|FCA|EXW|DAP|CPT|CIF|CFR|DDP)\s*,?\s*[A-Z][A-ZA-Z ]+",
                 r"\bусловиях\s+(FOB|FOR|FCA|EXW|DAP|CPT|CIF|CFR|DDP)\b",
             ],

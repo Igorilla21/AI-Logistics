@@ -882,6 +882,14 @@ def test_extract_paini_packing_list_fields_from_drums_layout() -> None:
     assert line_items[0].quantity.value == 21760.0
 
 
+def test_contract_date_delimiter_and_bilingual_delivery_clause_are_separate():
+    invoice, _ = extract_fields("invoice", "CONTRACT NO.XYZ-SOH 2023 dated15.03.2024 Add07 TERMS OF PAYMENT:\nINCOTERMS : FOB QINGDAO")
+    addendum, _ = extract_fields("addendum", "The BUYER buys оп FOB, Qingdao, ПРОДАВЕЦ продает")
+    assert invoice.contract_no.value == invoice.contract_no.raw_value == "XYZ-SOH 2023"
+    assert invoice.incoterms.value == addendum.incoterms.value == "FOB"
+    assert "FOB, Qingdao" in addendum.incoterms.text_snippet
+
+
 def test_extract_explicit_unit_tares_with_source_evidence() -> None:
     fields, _ = extract_fields("packing_list", "Empty drum weight: 21 kg/drum. Empty pallet weight: 15 kg/pallet.")
     assert fields.empty_package_weight_kg.value == 21 and not fields.empty_package_weight_kg.derived
