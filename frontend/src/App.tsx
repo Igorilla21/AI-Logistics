@@ -36,6 +36,9 @@ import {
   ValidationRunResponse,
   ValidationRunSummary,
 } from "./lib/api";
+import { AiExplanationPanel } from "./AiExplanationPanel";
+import { ReportCoveragePanel, resultCategory } from "./ReportCoveragePanel";
+import { optionalPaymentStage } from "./lib/report-policy";
 
 type StageStatus = "ok" | "check" | "warning" | "missing" | "problem";
 type AuthMode = "login" | "register";
@@ -755,7 +758,7 @@ function isInformationalOnlyStage(stage: ShipmentStage): boolean {
 }
 
 function isOptionalPaymentConfirmationStage(stage: ShipmentStage): boolean {
-  return stage.id === "payment-confirmation" && !stage.document && isInformationalOnlyStage(stage);
+  return optionalPaymentStage(stage.id, Boolean(stage.document), stage.results);
 }
 
 function isContractInformationalStage(stage: ShipmentStage): boolean {
@@ -794,7 +797,7 @@ function buildStage(run: ValidationRunResponse, stageDefinition: (typeof STAGE_D
     status = "problem";
   } else if (warningFailures.length > 1 || (warningFailures.length === 1 && skippedCount === 0 && actionableResults.length === 1)) {
     status = "warning";
-  } else if (actionableResults.length > 0 || hasNeedsReview || skippedCount > 0) {
+  } else if (actionableResults.length > 0 || hasNeedsReview || skippedCount > 0 || informationalResults.some(item => item.status === "skipped") || results.length === 0) {
     status = "check";
   } else {
     status = "ok";
@@ -809,7 +812,7 @@ function buildStage(run: ValidationRunResponse, stageDefinition: (typeof STAGE_D
           : `${issueCount} issues to review`
         : skippedCount === 1
           ? "1 check skipped"
-          : `${skippedCount} checks skipped`,
+          : `${results.filter(item => item.status === "skipped").length} checks skipped / review coverage`,
     missing: "Document not uploaded",
     ok: "All key checks passed",
     problem: issueCount === 1 ? "1 blocking issue found" : `${issueCount} blocking issues found`,
@@ -817,12 +820,12 @@ function buildStage(run: ValidationRunResponse, stageDefinition: (typeof STAGE_D
   };
 
   const message =
-    status === "missing" && informationalOnly && stageDefinition.id === "payment-confirmation"
+    optionalPaymentStage(stageDefinition.id, Boolean(document), results)
       ? "Optional upload"
       : messageByStatus[status];
   const hint = document
     ? `${document.source_file_name} · ${Object.keys(document.fields ?? {}).length} extracted fields`
-    : status === "missing" && informationalOnly && stageDefinition.id === "payment-confirmation"
+    : optionalPaymentStage(stageDefinition.id, Boolean(document), results)
       ? "Upload if available to complete prepayment evidence for this shipment"
       : "Validation chain cannot continue without this document";
 
@@ -831,7 +834,7 @@ function buildStage(run: ValidationRunResponse, stageDefinition: (typeof STAGE_D
     label: stageDefinition.label,
     document,
     documentTypes: stageDefinition.documentTypes,
-    footerLabel: results.length === 1 ? "1 rule evaluated" : `${results.length} rules evaluated`,
+    footerLabel: `${results.filter(item => item.status === "passed").length} passed · ${results.filter(item => item.status === "skipped").length} skipped · ${results.length} listed`,
     hint,
     icon: stageDefinition.icon,
     informationalResults,
@@ -899,7 +902,7 @@ function getStageStatusIcon(status: StageStatus): IconName {
 
 function getRunStatusLabel(status: string): string {
   if (status === "validated") {
-    return "Validated";
+    return "Rules processed";
   }
   if (status === "needs_review") {
     return "In Progress";
@@ -1098,6 +1101,7 @@ function HistoryList({
             <span className={`mini-status mini-status--${item.status}`}>{getRunStatusLabel(item.status)}</span>
           </span>
           <span className="history-card__meta">{item.document_count} docs · {item.summary.total_rules} rules</span>
+          <span className="history-card__meta">{item.coverage.fully_checked ? "All rules passed" : `Limited coverage · ${item.coverage.skipped} skipped · ${item.coverage.processing_issues.length} processing issues`}</span>
           <span className="history-card__time">{formatDateTime(item.generated_at)}</span>
         </button>
       ))}
@@ -2092,14 +2096,15 @@ export default function App() {
 
         {run ? (
           <>
+            <ReportCoveragePanel run={run} />
             <section className="summary-band">
               <article className="summary-progress">
-                <div className="progress-ring" style={{ ["--progress" as string]: String(stageSummary.progressPercent) }}>
-                  <span>{stageSummary.progressPercent}%</span>
+                <div className="progress-ring" style={{ ["--progress" as string]: String(run.summary.total_rules ? 100 * run.coverage.passed / run.summary.total_rules : 0) }}>
+                  <span>{run.coverage.passed}/{run.summary.total_rules}</span>
                 </div>
                 <div className="summary-progress__copy">
-                  <span className="summary-label">Overall Status</span>
-                  <strong>{run.status === "validated" ? "Ready" : "Check"}</strong>
+                  <span className="summary-label">Rules passed / listed</span>
+                  <strong>{run.has_pending_changes ? "Recheck needed" : run.coverage.processing_issues.length ? "Processing incomplete" : run.coverage.fully_checked ? "Rules passed" : "Limited coverage"}</strong>
                   <small>
                     {nextActionStage
                       ? `${nextActionStage.issueCount > 0 ? "Action needed" : "Review"} in ${nextActionStage.label}`
@@ -2165,7 +2170,7 @@ export default function App() {
                   <AppIcon name="rules" className="app-icon" />
                 </span>
                 <div>
-                  <span className="summary-label">Rules Evaluated</span>
+                  <span className="summary-label">Rules listed (incl. skipped)</span>
                   <strong>{run.summary.total_rules}</strong>
                 </div>
               </article>
@@ -2223,6 +2228,7 @@ export default function App() {
                             </div>
                             <div className="issue-row__body">
                               <strong>{item.message}</strong>
+                              <span>{resultCategory(item)}</span>
                               <span>
                                 Rule {item.rule_code} · {item.documents.map((documentType) => formatDocumentType(documentType)).join(", ")}
                               </span>
@@ -2231,6 +2237,11 @@ export default function App() {
                               ) : (
                                 <p>No source snippet attached for this result.</p>
                               )}
+                              {run && authToken && <AiExplanationPanel
+                                key={`${run.report.report_id}-${item.rule_code}-${run.has_pending_changes}-${authToken}`}
+                                packId={run.pack_id} reportId={run.report.report_id} ruleCode={item.rule_code}
+                                authToken={authToken} pendingChanges={run.has_pending_changes}
+                              />}
                             </div>
                             <AppIcon name="chevronRight" className="app-icon app-icon--muted" />
                           </div>
@@ -2238,17 +2249,17 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="detail-empty">
-                      <strong>No active issues</strong>
+                      <strong>{activeStage.informationalResults.length ? "Information / checks not completed" : "No active rule findings"}</strong>
                       <span>
                         {isContractInformationalStage(activeStage)
-                          ? "All document-level checks passed. Contract-dependent checks were skipped at the shipment level."
+                          ? "Contract-dependent checks were skipped. See coverage for what was and was not checked."
                           : isIncotermsInformationalStage(activeStage)
-                            ? "All document-level checks passed. Incoterms comparison was skipped because the required addendum/invoice pair is incomplete."
+                            ? "Incoterms comparison was skipped because the required addendum/invoice pair is incomplete."
                           : isBlPackingInformationalStage(activeStage)
-                            ? "All document-level checks passed. BL and packing-list package comparison will resume when package quantity is available in both documents."
+                            ? "BL and packing-list package comparison was not completed: package quantity is needed in both documents."
                           : isOptionalPaymentConfirmationStage(activeStage)
                             ? "Core document checks passed. Payment confirmation can be uploaded later as optional proof of prepayment."
-                          : "All key checks passed for this document."}
+                          : "See the full report coverage; absence of findings is not proof of document completeness."}
                       </span>
                     </div>
                   )}
@@ -2372,7 +2383,7 @@ export default function App() {
                                       {field.derived ? <span className="field-badge field-badge--derived">Derived</span> : null}
                                       {field.confidence !== null ? (
                                         <span className={`field-badge field-badge--${getConfidenceTone(field.confidence)}`}>
-                                          {Math.round(field.confidence * 100)}% confidence
+                                          Extraction signal: {field.confidence.toFixed(2)}
                                         </span>
                                       ) : null}
                                       {field.pageNo !== null ? (
@@ -2496,7 +2507,7 @@ export default function App() {
                                             ) : null}
                                             {field.confidence !== null ? (
                                               <span className={`field-badge field-badge--${getConfidenceTone(field.confidence)}`}>
-                                                {Math.round(field.confidence * 100)}%
+                                                Signal: {field.confidence.toFixed(2)}
                                               </span>
                                             ) : null}
                                           </div>

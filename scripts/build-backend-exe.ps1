@@ -1,21 +1,27 @@
 param(
     [switch]$OneDir,
-    [switch]$Clean
+    [switch]$Clean,
+    [string]$PythonExe = "",
+    [string]$AdditionalPythonPath = ""
 )
 
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $BackendRoot = Join-Path $RepoRoot "backend"
-$PythonExe = Join-Path $BackendRoot ".venv\Scripts\python.exe"
+$DefaultPythonExe = Join-Path $BackendRoot ".venv\Scripts\python.exe"
 $EntryPoint = Join-Path $BackendRoot "src\dynno_customs_api\desktop_server.py"
 $DistDir = Join-Path $RepoRoot "dist\desktop"
 $WorkDir = Join-Path $RepoRoot ".tmp\pyinstaller"
 $SpecDir = Join-Path $RepoRoot ".tmp\pyinstaller-spec"
 
-if (-not (Test-Path $PythonExe)) {
-    throw "Backend virtualenv is missing. Expected: $PythonExe"
+if (-not $PythonExe) {
+    $PythonExe = $DefaultPythonExe
 }
+if (-not (Test-Path $PythonExe)) {
+    throw "Backend build Python is missing. Expected: $PythonExe"
+}
+$PythonExe = (Resolve-Path $PythonExe).Path
 
 if (-not (Test-Path $EntryPoint)) {
     throw "Backend desktop entrypoint is missing. Expected: $EntryPoint"
@@ -32,6 +38,11 @@ if ($Clean) {
 New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
 New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
 New-Item -ItemType Directory -Path $SpecDir -Force | Out-Null
+
+$PreviousPythonPath = $env:PYTHONPATH
+if ($AdditionalPythonPath) {
+    $env:PYTHONPATH = $AdditionalPythonPath
+}
 
 $Mode = if ($OneDir) { "--onedir" } else { "--onefile" }
 $PyInstallerArgs = @(
@@ -56,6 +67,24 @@ $PyInstallerArgs = @(
     "uvicorn",
     "--collect-submodules",
     "pydantic_settings",
+    "--collect-all",
+    "pypdfium2",
+    "--collect-all",
+    "pypdfium2_raw",
+    "--exclude-module",
+    "pandas",
+    "--exclude-module",
+    "numpy",
+    "--exclude-module",
+    "openpyxl",
+    "--exclude-module",
+    "lxml",
+    "--exclude-module",
+    "pytest",
+    "--exclude-module",
+    "psycopg",
+    "--exclude-module",
+    "psycopg_binary",
     "--add-data",
     "$(Join-Path $BackendRoot 'alembic.ini');backend",
     "--add-data",
@@ -65,7 +94,14 @@ $PyInstallerArgs = @(
     $EntryPoint
 )
 
-& $PythonExe @PyInstallerArgs
+try {
+    & $PythonExe @PyInstallerArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "PyInstaller failed with exit code $LASTEXITCODE."
+    }
+} finally {
+    $env:PYTHONPATH = $PreviousPythonPath
+}
 
 $ExePath = if ($OneDir) {
     Join-Path $DistDir "dynno-backend\dynno-backend.exe"

@@ -13,4 +13,5 @@ def run_database_migrations() -> None:
     config = Config(str(ROOT_DIR / "backend" / "alembic.ini"))
     config.set_main_option("script_location", str(ROOT_DIR / "backend" / "alembic"))
     config.set_main_option("sqlalchemy.url", settings.database_url)
+
     command.upgrade(config, "head")

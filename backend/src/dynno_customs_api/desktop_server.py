@@ -7,6 +7,7 @@ from pathlib import Path
 import uvicorn
 
 
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the Dynno Customs local desktop backend.")
     parser.add_argument("--host", default="127.0.0.1", help="Host interface to bind.")
@@ -27,8 +28,10 @@ def main() -> None:
             raise SystemExit(f"Frontend static directory is missing index.html: {static_dir}")
         os.environ["DYNNO_FRONTEND_STATIC_DIR"] = str(static_dir)
 
+    from dynno_customs_api.main import app
+
     uvicorn.run(
-        "dynno_customs_api.main:app",
+        app,
         host=args.host,
         port=args.port,
         factory=False,

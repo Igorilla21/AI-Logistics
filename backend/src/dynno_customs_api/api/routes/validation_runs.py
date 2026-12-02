@@ -1,6 +1,9 @@
 from uuid import UUID
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from dynno_customs_api.config import settings
+from dynno_customs_api.models.ai_explanation import ExplanationRequest, ExplanationResponse
+from dynno_customs_api.services.ai_explanation import explain_discrepancy
 
 from dynno_customs_api.api.dependencies import CurrentAuthSession
 from dynno_customs_api.api.serializers import (
@@ -24,6 +27,26 @@ from dynno_customs_api.services.validation_workflow import (
 
 
 router = APIRouter()
+
+
+@router.post("/{pack_id}/rules/{rule_code}/explanation")
+def explain_validation_rule(pack_id: UUID, rule_code: str,
+                            payload: ExplanationRequest, _auth_session: CurrentAuthSession) -> ExplanationResponse:
+    result = get_latest_validation_run_workflow(pack_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Validation run not found.")
+    if result.report.report_id != payload.report_id or to_validation_run_response(result).has_pending_changes:
+        raise HTTPException(status_code=409, detail="Отчёт изменился или есть непроверенные правки. Обновите проверку.")
+    rule = next((item for item in result.report.results if item.rule_code == rule_code), None)
+    if rule is None:
+        raise HTTPException(status_code=404, detail="Rule not found in this report.")
+    if rule.status == "passed":
+        raise HTTPException(status_code=400, detail="This rule has no discrepancy to explain.")
+    response = explain_discrepancy(result.report, rule, settings)
+    refreshed = get_latest_validation_run_workflow(pack_id)
+    if refreshed is None or refreshed.report.report_id != payload.report_id or to_validation_run_response(refreshed).has_pending_changes:
+        raise HTTPException(status_code=409, detail="Проверка изменилась во время объяснения. Запросите новое пояснение.")
+    return response
 
 
 @router.post("", response_model=ValidationRunResponse)

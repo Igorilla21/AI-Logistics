@@ -54,6 +54,7 @@ export type ValidationSummary = {
 };
 
 export type ValidationResult = {
+  reason_kind?: "missing_data" | null;
   rule_code: string;
   severity: "error" | "warning" | "info" | string;
   status: "passed" | "failed" | "skipped" | "needs_review" | string;
@@ -73,6 +74,27 @@ export type ValidationEvidence = {
   text_snippet: string;
   confidence?: number | null;
 };
+
+export type AiExplanation = {
+  report_id: string;
+  rule_code: string;
+  status: "disabled" | "unavailable" | "insufficient_evidence" | "busy" | "invalid_response" | "completed";
+  message: string;
+  advisory_only: true;
+  sources: { evidence_id: string; document_type: string; page_no: number; field_name: string | null; text_snippet: string }[];
+  explanation: {
+    interpretation: string;
+    hypotheses: { possible_cause: string; evidence_ids: string[]; what_to_check: string }[];
+    limitations: string;
+  } | null;
+};
+
+export function explainRule(packId: string, reportId: string, ruleCode: string, authToken: string, signal: AbortSignal): Promise<AiExplanation> {
+  return request(`/validation-runs/${encodeURIComponent(packId)}/rules/${encodeURIComponent(ruleCode)}/explanation`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ report_id: reportId }), signal,
+  }, authToken);
+}
 
 export type ValidationResultGroups = {
   failed: ValidationResult[];
@@ -124,6 +146,7 @@ export type NormalizedDocument = {
 };
 
 export type ValidationRunResponse = {
+  coverage: ReportCoverage;
   run_id: string;
   pack_id: string;
   status: string;
@@ -171,6 +194,7 @@ export type ReviewDecision = {
 };
 
 export type ValidationRunSummary = {
+  coverage: ReportCoverage;
   run_id: string;
   pack_id: string;
   status: string;
@@ -186,6 +210,16 @@ export type ValidationRunSummary = {
 
 export type ValidationRunListResponse = {
   items: ValidationRunSummary[];
+};
+
+export type ReportCoverage = {
+  fully_checked: boolean;
+  passed: number;
+  rule_failures: number;
+  missing_data: number;
+  needs_review: number;
+  skipped: number;
+  processing_issues: { document_id: string; file_name: string; kind: string; message: string }[];
 };
 
 function buildHeaders(init?: HeadersInit, authToken?: string): Headers {

@@ -12,6 +12,7 @@ from dynno_customs_api.models.api import (
 )
 from dynno_customs_api.models.domain import FieldOverrideRecord, NormalizedDocumentRecord, ValidationReportRecord
 from dynno_customs_api.services.validation_workflow import ValidationWorkflowResult
+from dynno_customs_api.services.report_coverage import report_coverage
 
 
 def to_normalized_document_response(
@@ -71,6 +72,7 @@ def to_validation_report_response(report: ValidationReportRecord) -> ValidationR
                 severity=result.severity,
                 status=result.status,
                 message=result.message,
+                reason_kind=result.reason_kind,
                 documents=result.documents,
                 fields=result.fields,
                 observed_values=result.observed_values,
@@ -133,6 +135,7 @@ def to_validation_run_response(result: ValidationWorkflowResult) -> ValidationRu
         review_status=review_status,
         has_pending_changes=has_pending_changes,
         review_decision=ReviewDecisionResponse.model_validate(decision.model_dump()) if decision else None,
+        coverage=report_coverage(result.pack, result.report),
     )
 
 
@@ -159,4 +162,5 @@ def to_validation_run_summary_response(result: ValidationWorkflowResult) -> Vali
         file_names=[item.file_name for item in result.pack.files],
         review_status=review_status,
         confirmed_at=decision.confirmed_at if decision and review_status == decision.status else None,
+        coverage=report_coverage(result.pack, result.report),
     )

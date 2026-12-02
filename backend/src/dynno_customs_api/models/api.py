@@ -150,6 +150,7 @@ class ValidationResultResponse(BaseModel):
     severity: str
     status: str
     message: str
+    reason_kind: str | None = None
     documents: list[str]
     fields: list[str]
     observed_values: dict[str, Any]
@@ -180,6 +181,23 @@ class ValidationResultGroups(BaseModel):
     passed: list[ValidationResultResponse] = Field(default_factory=list)
 
 
+class ProcessingIssueResponse(BaseModel):
+    document_id: UUID
+    file_name: str
+    kind: str
+    message: str
+
+
+class ReportCoverageResponse(BaseModel):
+    fully_checked: bool
+    passed: int
+    rule_failures: int
+    missing_data: int
+    needs_review: int
+    skipped: int
+    processing_issues: list[ProcessingIssueResponse]
+
+
 class ValidationRunResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -196,6 +214,7 @@ class ValidationRunResponse(BaseModel):
     review_status: str = "pending_review"
     has_pending_changes: bool = False
     review_decision: "ReviewDecisionResponse | None" = None
+    coverage: ReportCoverageResponse
 
 
 class ValidationRunSummaryResponse(BaseModel):
@@ -212,6 +231,7 @@ class ValidationRunSummaryResponse(BaseModel):
     file_names: list[str]
     review_status: str = "pending_review"
     confirmed_at: datetime | None = None
+    coverage: ReportCoverageResponse
 
 
 class ValidationRunListResponse(BaseModel):

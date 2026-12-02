@@ -1,7 +1,9 @@
 from pathlib import Path
 import sys
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr
 
 
 def _root_dir() -> Path:
@@ -42,6 +44,12 @@ class Settings(BaseSettings):
     ocr_provider: str = "tesseract"
     ocr_langs: str = "eng+rus"
     ocr_pdf_dpi: int = 300
+    ai_mode: Literal["disabled", "on_demand"] = "disabled"
+    ai_pack_dir: Path | None = None
+    ai_local_port: int = Field(default=8091, ge=1024, le=65535)
+    ai_local_token: SecretStr | None = None
+    ai_model_id: str = Field(default="", max_length=200)
+    ai_timeout_seconds: float = Field(default=30, ge=1, le=60)
 
     model_config = SettingsConfigDict(
         env_prefix="DYNNO_",
